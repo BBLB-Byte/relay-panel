@@ -21,11 +21,10 @@ fn now_utc() -> String {
 /// Render a device group for an audit `detail`, as `名字 (#id)`.
 ///
 /// v1.2.8: these entries used to carry the bare id. An id is only useful to
-/// somebody who already knows which group it is — the same reason redeem codes
-/// stopped showing `#uid` for who redeemed them in v1.2.2. The audit log exists
-/// to be read months later, by which time the group may have been renamed or
-/// deleted, so the NAME is captured at write time exactly like the actor name
-/// is. The id stays alongside it because names are not unique and can change.
+/// somebody who already knows which group it is. The audit log exists to be
+/// read months later, by which time the group may have been renamed or deleted,
+/// so the NAME is captured at write time exactly like the actor name is. The
+/// id stays alongside it because names are not unique and can change.
 ///
 /// Falls back to `#id` when the name cannot be read (deleted group, DB error).
 /// Never fails: audit writing is best-effort, and a lookup problem must not

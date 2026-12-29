@@ -2,7 +2,7 @@ import { Table, Button, Modal, Drawer, Form, Input, InputNumber, Select, Space, 
 import { PlusOutlined, ReloadOutlined, CopyOutlined, EditOutlined, ClusterOutlined, CodeOutlined, ApiOutlined, SafetyCertificateOutlined, LineChartOutlined, DeleteOutlined, ClearOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import api from '../api/client';
-import type { ApiEnvelope, DeviceGroup, LatencyGroupCount, User, NodeStatus } from '../api/types';
+import type { ApiEnvelope, DeviceGroup, LatencyGroupCount, NodeStatus } from '../api/types';
 import { useI18n } from '../i18n/context';
 import { useTableScroll } from '../hooks/useIsMobile';
 import { copyText } from '../utils/clipboard';
@@ -36,7 +36,6 @@ export default function Groups() {
   const { t } = useI18n();
   const { isAdmin } = useAuth();
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
-  const [users, setUsers] = useState<User[]>([]);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -80,9 +79,8 @@ export default function Groups() {
     setLoading(true);
     try {
       if (isAdmin) {
-        const [gRes, uRes, nRes, lRes] = await Promise.allSettled([
+        const [gRes, nRes, lRes] = await Promise.allSettled([
           api.get<unknown, ApiEnvelope<DeviceGroup[]>>('/groups'),
-          api.get<unknown, ApiEnvelope<User[]>>('/admin/users'),
           api.get<unknown, ApiEnvelope<NodeStatus[]>>('/nodes'),
           api.get<unknown, ApiEnvelope<LatencyGroupCount[]>>('/admin/latency/groups'),
         ]);
@@ -92,7 +90,6 @@ export default function Groups() {
         } else {
           setLoadFailed(true);
         }
-        setUsers(uRes.status === 'fulfilled' && uRes.value.code === 0 ? (uRes.value.data || []) : []);
         setNodes(nRes.status === 'fulfilled' && nRes.value.code === 0 ? (nRes.value.data || []) : []);
         setLatencyCounts(
           new Map(
@@ -112,7 +109,6 @@ export default function Groups() {
         } else {
           setLoadFailed(true);
         }
-        setUsers([]);
         setNodes(nRes.status === 'fulfilled' && nRes.value.code === 0 ? (nRes.value.data || []) : []);
       }
     } catch {
@@ -130,14 +126,14 @@ export default function Groups() {
   const nodeCount = useCallback((groupId: number) => nodesByGroup(groupId).length, [nodesByGroup]);
   const onlineCount = useCallback((groupId: number) => nodesByGroup(groupId).filter(n => n.online).length, [nodesByGroup]);
 
-  const handleCreate = async (values: { name: string; group_type: string; connect_hosts?: string[]; port_range: string; rate?: number; hidden?: boolean; owner_uid?: number | null }) => {
+  const handleCreate = async (values: { name: string; group_type: string; connect_hosts?: string[]; port_range: string; rate?: number; hidden?: boolean }) => {
     try {
       // v1.0.8: rate defaults to 1.0 on the server when omitted; send it
       // explicitly so the value the admin picked is what gets persisted.
       // The addresses are several inputs but one column: join them. The API
       // wants the key even when empty (an omitted field is a 422).
       const { connect_hosts, ...rest } = values;
-      const payload = { ...rest, connect_host: joinHosts(connect_hosts ?? []), rate: values.rate ?? 1.0, hidden: values.hidden ?? false, owner_uid: values.owner_uid || undefined };
+      const payload = { ...rest, connect_host: joinHosts(connect_hosts ?? []), rate: values.rate ?? 1.0, hidden: values.hidden ?? false };
       // v1.2.5: a monitor-only group forwards nothing, so the forwarding fields
       // are neutralised explicitly.
       //
@@ -382,9 +378,9 @@ export default function Groups() {
     { title: t('connectHost'), dataIndex: 'connect_host', key: 'connect_host', render: (v: string, g: DeviceGroup) => isMonitorOnly(g) ? dash : <HostSummary value={v} empty={dash} /> },
     { title: t('portRange'), dataIndex: 'port_range', key: 'port_range', render: (v: string, g: DeviceGroup) => isMonitorOnly(g) ? dash : <span className="rp-port-pill">{v}</span> },
     {
-      // v1.0.8: billing rate. Only show a tag when it differs from 1.0 — a 1x
-      // column on every row is noise. The tag color reflects the multiplier
-      // direction (gold = premium line, no tag = bill-as-used).
+      // v1.0.8: traffic accounting rate. Only show a tag when it differs from
+      // 1.0 — a 1x column on every row is noise. The tag color reflects the
+      // multiplier direction (gold = premium line, no tag = count as used).
       title: t('rate'), dataIndex: 'rate', key: 'rate', width: 80,
       render: (rate: number, g: DeviceGroup) => {
         if (isMonitorOnly(g)) return dash;
@@ -667,11 +663,6 @@ export default function Groups() {
       <Modal title={t('addGroup')} open={createOpen} onCancel={() => setCreateOpen(false)} onOk={() => createForm.submit()} okText={t('create')} cancelText={t('cancel')}>
         <Form form={createForm} onFinish={handleCreate} layout="vertical">
           <Form.Item name="name" label={t('name')} rules={[{ required: true }]}><Input placeholder="tokyo-node-1" /></Form.Item>
-          {isAdmin && (
-            <Form.Item name="owner_uid" label={t('owner')} extra={t('ownerHint')}>
-              <Select allowClear placeholder={t('ownerSelf')} options={users.map(u => ({ value: u.id, label: u.username }))} />
-            </Form.Item>
-          )}
           {/* v1.0.4: new groups cannot be type 'out' (egress). */}
           <Form.Item name="group_type" label={t('type')} rules={[{ required: true }]} initialValue="in">
             <Select options={groupTypeOptions} />
@@ -687,8 +678,8 @@ export default function Groups() {
             <>
               <ConnectHostsEditor t={t} />
               <Form.Item name="port_range" label={t('portRange')} rules={[{ required: true }]} initialValue="10000-65535"><Input placeholder="10000-65535" /></Form.Item>
-              {/* v1.0.8: billing rate. Users are charged real bytes × rate; the
-                  rule/user byte counters keep real bytes. 1.0 = bill as used. */}
+              {/* v1.0.8: traffic accounting rate, applied to traffic counters;
+                  rule/node byte counters keep real bytes. 1.0 = count as used. */}
               <Form.Item name="rate" label={t('rate')} initialValue={1.0} extra={t('rateHint')} rules={[{ required: true }]}>
                 <InputNumber min={0.1} max={100} step={0.1} style={{ width: '100%' }} />
               </Form.Item>

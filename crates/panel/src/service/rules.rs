@@ -1309,7 +1309,7 @@ pub async fn update_rule(
         Ok(_) => Ok(()),
         Err(DbError::UniqueViolation | DbError::PortConflict) => Err(UpdateRuleError::PortConflict),
         Err(DbError::QuotaExceeded) => Err(UpdateRuleError::BadRequest(
-            "当前套餐的启用规则数量已达上限".to_string(),
+            "当前用户的启用规则数量已达上限".to_string(),
         )),
         Err(DbError::GroupNotAuthorized) => Err(UpdateRuleError::Forbidden(
             if req.device_group_in.is_some() {

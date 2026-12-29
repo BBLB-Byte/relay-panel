@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Card, Row, Col, Spin, Button, Space, Modal, Form, Input, message, Typography, Result, Progress, Alert, Tag } from 'antd';
-import { LockOutlined, LogoutOutlined, WalletOutlined, ShoppingOutlined, ThunderboltOutlined, ApiOutlined, CustomerServiceOutlined } from '@ant-design/icons';
+import { LockOutlined, LogoutOutlined, ThunderboltOutlined, ApiOutlined, CustomerServiceOutlined, UserOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 import type { ApiEnvelope, UserSelf } from '../api/types';
@@ -9,9 +9,7 @@ import { formatBytes } from '../utils/format';
 import { makePasswordValidator } from '../utils/password';
 import { useAuth } from '../auth/useAuth';
 import TrafficChart from '../components/TrafficChart';
-import SiteAnnouncement from '../components/SiteAnnouncement';
 import { useSiteNotice } from '../hooks/useSiteNotice';
-import RedeemHistory from '../components/RedeemHistory';
 
 const { Text } = Typography;
 
@@ -21,13 +19,13 @@ const { Text } = Typography;
  * /admin/* endpoints), so a non-admin needs a page that only reads their own
  * row. Admins can also view it (it's linked in the menu for everyone).
  *
- * v0.4.10: expanded to show plan + current/limit rule count. Logout delegates
+ * v0.4.10: expanded to show current/limit rule count. Logout delegates
  * to AuthContext.logout (single source of truth). The page still loads /user/me
  * itself (rather than only reading AuthContext.user) so it has its own
  * loading/error/retry UI independent of the app-wide boot state.
  *
- * Shows: username, plan, balance, rules (current/limit), traffic used / quota,
- * member-since. Change-password reuses the existing self-service PUT
+ * Shows: username, rules (current/limit), traffic used / quota, member-since.
+ * Change-password reuses the existing self-service PUT
  * /user/password (an AuthUser endpoint, not admin).
  */
 export default function Account() {
@@ -39,39 +37,14 @@ export default function Account() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
 
+  const [usernameOpen, setUsernameOpen] = useState(false);
+  const [usernameForm] = Form.useForm<{ username: string }>();
+  const [usernameSubmitting, setUsernameSubmitting] = useState(false);
+
   // Change-password modal state (mirrors MainLayout's modal).
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [pwForm] = Form.useForm();
   const [pwSubmitting, setPwSubmitting] = useState(false);
-
-  // v1.2.0: redeem-code top-up.
-  const [redeemOpen, setRedeemOpen] = useState(false);
-  const [redeemForm] = Form.useForm();
-  const [redeeming, setRedeeming] = useState(false);
-
-  const handleRedeem = async (values: { code: string }) => {
-    setRedeeming(true);
-    try {
-      const res = await api.post<unknown, ApiEnvelope<{ amount: string; balance: string }>>(
-        '/user/redeem',
-        { code: values.code },
-      );
-      if (res.code !== 0) { message.error(res.message); return; }
-      message.success(
-        t('redeemSuccess')
-          .replace('{amount}', res.data?.amount ?? '')
-          .replace('{balance}', res.data?.balance ?? ''),
-      );
-      setRedeemOpen(false);
-      redeemForm.resetFields();
-      load(); // refresh the balance shown above
-      void refreshCurrentUser();
-    } catch {
-      message.error(t('redeemFailed'));
-    } finally {
-      setRedeeming(false);
-    }
-  };
 
   const load = async () => {
     setLoading(true);
@@ -98,6 +71,32 @@ export default function Account() {
   const logout = () => {
     authLogout();
     navigate('/login');
+  };
+
+  const openUsername = () => {
+    usernameForm.setFieldsValue({ username: me?.username ?? '' });
+    setUsernameOpen(true);
+  };
+
+  const handleChangeUsername = async (values: { username: string }) => {
+    const username = values.username.trim();
+    setUsernameSubmitting(true);
+    try {
+      const res = await api.put<unknown, ApiEnvelope<null>>('/user/username', { username });
+      if (res.code !== 0) {
+        message.error(res.message);
+        return;
+      }
+      setMe((prev) => (prev ? { ...prev, username } : prev));
+      await refreshCurrentUser();
+      message.success(t('usernameChanged'));
+      setUsernameOpen(false);
+      usernameForm.resetFields();
+    } catch {
+      message.error(t('usernameChangeFailed'));
+    } finally {
+      setUsernameSubmitting(false);
+    }
   };
 
   const handleChangePassword = async (values: { current_password: string; new_password: string }) => {
@@ -145,7 +144,6 @@ export default function Account() {
 
   return (
     <>
-      <SiteAnnouncement />
       {me.suspended && (
         <Alert
           type="warning"
@@ -186,6 +184,7 @@ export default function Account() {
             </div>
           </div>
           <Space wrap>
+            <Button icon={<UserOutlined />} onClick={openUsername}>{t('changeUsername')}</Button>
             <Button icon={<LockOutlined />} onClick={() => setChangePwOpen(true)}>{t('changePassword')}</Button>
             <Button danger icon={<LogoutOutlined />} onClick={logout}>{t('logout')}</Button>
           </Space>
@@ -194,57 +193,7 @@ export default function Account() {
 
       {/* Bento Overview Grid */}
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
-        <Col xs={24} sm={12} lg={6}>
-          <Card className="rp-kpi-card" styles={{ body: { padding: 20, display: 'flex', flexDirection: 'column', height: '100%' } }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-              <Text type="secondary" style={{ fontSize: 13 }}>{t('accountBalance')}</Text>
-              <span className="rp-icon-tile" style={{ background: '#fffbeb', color: '#d97706' }}>
-                <WalletOutlined />
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginBottom: 14 }}>
-              <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--rp-text-secondary)' }}>¥</span>
-              <span className="rp-mono" style={{ fontSize: 28, fontWeight: 600, color: 'var(--rp-text)', lineHeight: 1.2 }}>
-                {me.balance}
-              </span>
-            </div>
-            <div style={{ marginTop: 'auto' }}>
-              <Button
-                size="small"
-                type="primary"
-                icon={<WalletOutlined />}
-                onClick={() => { redeemForm.resetFields(); setRedeemOpen(true); }}
-              >
-                {t('redeem')}
-              </Button>
-            </div>
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card className="rp-kpi-card" styles={{ body: { padding: 20, display: 'flex', flexDirection: 'column', height: '100%' } }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-              <Text type="secondary" style={{ fontSize: 13 }}>{t('accountPlan')}</Text>
-              <span className="rp-icon-tile" style={{ background: '#f6f5fd', color: '#6d55c7' }}>
-                <ShoppingOutlined />
-              </span>
-            </div>
-            <div style={{ fontSize: 20, fontWeight: 600, color: 'var(--rp-text)', marginBottom: 6 }}>
-              {me.plan_name || '-'}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--rp-text-tertiary)', marginBottom: 12 }}>
-              {t('accountPlanExpiry')}:{' '}
-              {me.plan_expire_at ? <span className="rp-mono">{me.plan_expire_at}</span> : t('unlimited')}
-            </div>
-            {!me.admin && (
-              <div style={{ marginTop: 'auto' }}>
-                <Button size="small" onClick={() => navigate('/shop')}>{t('shop')}</Button>
-              </div>
-            )}
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} sm={12} lg={12}>
           <Card className="rp-kpi-card" styles={{ body: { padding: 20, display: 'flex', flexDirection: 'column', height: '100%' } }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <Text type="secondary" style={{ fontSize: 13 }}>{t('accountTrafficUsed')}</Text>
@@ -274,7 +223,7 @@ export default function Account() {
           </Card>
         </Col>
 
-        <Col xs={24} sm={12} lg={6}>
+        <Col xs={24} sm={12} lg={12}>
           <Card className="rp-kpi-card" styles={{ body: { padding: 20, display: 'flex', flexDirection: 'column', height: '100%' } }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
               <Text type="secondary" style={{ fontSize: 13 }}>{t('accountRulesLimit')}</Text>
@@ -316,13 +265,30 @@ export default function Account() {
           per-rule drill-down) on the dashboard, and an admin's "personal"
           traffic is a near-meaningless number. The same card on two pages is
           just noise. */}
-      {/* v1.2.4: the user's own top-up history. Above the traffic chart —
-          "where did my balance come from" is the question that brings people to
-          this page, and it should not sit below a chart. Purchase history is
-          not duplicated here; it stays on the shop page. */}
-      <RedeemHistory />
-
       {!me.admin && <TrafficChart />}
+
+      <Modal
+        title={t('changeUsername')}
+        open={usernameOpen}
+        onCancel={() => { setUsernameOpen(false); usernameForm.resetFields(); }}
+        onOk={() => usernameForm.submit()}
+        okText={t('save')}
+        cancelText={t('cancel')}
+        confirmLoading={usernameSubmitting}
+      >
+        <Form form={usernameForm} onFinish={handleChangeUsername} layout="vertical">
+          <Form.Item
+            name="username"
+            label={t('newUsername')}
+            rules={[
+              { required: true, message: t('usernameRequired') },
+              { pattern: /^[A-Za-z0-9_]{1,64}$/, message: t('usernameInvalid') },
+            ]}
+          >
+            <Input autoComplete="username" spellCheck={false} />
+          </Form.Item>
+        </Form>
+      </Modal>
 
       <Modal
         title={t('changePassword')}
@@ -372,30 +338,6 @@ export default function Account() {
         </Form>
       </Modal>
 
-      {/* v1.2.0: redeem a top-up code. The backend normalizes input (case,
-          dashes, whitespace, O/0 and I/L/1 confusions), so the field is
-          deliberately permissive — no client-side format policing that would
-          reject a code the server would have accepted. */}
-      <Modal
-        title={t('redeem')}
-        open={redeemOpen}
-        onCancel={() => setRedeemOpen(false)}
-        onOk={() => redeemForm.submit()}
-        okText={t('redeemConfirm')}
-        cancelText={t('cancel')}
-        confirmLoading={redeeming}
-      >
-        <Form form={redeemForm} onFinish={handleRedeem} layout="vertical">
-          <Form.Item
-            name="code"
-            label={t('redeemCode')}
-            extra={t('redeemCodeHint')}
-            rules={[{ required: true, message: t('redeemCodeRequired') }]}
-          >
-            <Input placeholder="XXXX-XXXX-XXXX-XXXX" autoComplete="off" />
-          </Form.Item>
-        </Form>
-      </Modal>
     </>
   );
 }

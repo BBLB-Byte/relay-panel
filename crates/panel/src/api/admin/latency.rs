@@ -543,7 +543,6 @@ mod tests {
                 jwt_secret: "test-secret".into(),
                 public_dir: "public".into(),
                 public_panel_url: String::new(),
-                registration_enabled: false,
                 cors_origins: vec![],
                 geoip_enabled: false,
                 geoip_cache_ttl: 604_800,
@@ -695,8 +694,8 @@ mod tests {
         let (state, pool) = test_state().await;
         seed_group(&pool, 5, "in").await;
         sqlx::query(
-            "INSERT INTO users (id, username, password, admin, all_device_groups, balance, max_rules, traffic_used, traffic_limit, banned) \
-             VALUES (2, 'bob', 'x', 0, 1, '0', 5, 0, 0, 0)",
+            "INSERT INTO users (id, username, password, admin, all_device_groups, max_rules, traffic_used, traffic_limit, banned) \
+             VALUES (2, 'bob', 'x', 0, 1, 5, 0, 0, 0)",
         )
         .execute(&pool)
         .await
@@ -763,8 +762,8 @@ mod tests {
         let (state, pool) = test_state().await;
         seed_group(&pool, 5, "in").await;
         sqlx::query(
-            "INSERT INTO users (id, username, password, admin, all_device_groups, balance, max_rules, traffic_used, traffic_limit, banned) \
-             VALUES (2, 'bob', 'x', 0, 1, '0', 5, 0, 0, 0)",
+            "INSERT INTO users (id, username, password, admin, all_device_groups, max_rules, traffic_used, traffic_limit, banned) \
+             VALUES (2, 'bob', 'x', 0, 1, 5, 0, 0, 0)",
         )
         .execute(&pool)
         .await

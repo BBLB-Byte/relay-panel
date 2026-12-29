@@ -125,7 +125,7 @@ async fn pg_user_find_by_username_distinguishes_banned() {
     let Some(db) = repo("user_banned").await else {
         return;
     };
-    db.insert_user("alice", "$2b$12$hash", 1).await.unwrap();
+    db.insert_user("alice", "$2b$12$hash").await.unwrap();
     assert!(db.find_by_username("alice").await.unwrap().is_some());
 
     sqlx::query("UPDATE users SET banned = TRUE WHERE username = 'alice'")
@@ -146,8 +146,8 @@ async fn pg_user_insert_returns_unique_violation_on_duplicate() {
     let Some(db) = repo("user_dup").await else {
         return;
     };
-    db.insert_user("alice", "h1", 1).await.unwrap();
-    match db.insert_user("alice", "h2", 1).await {
+    db.insert_user("alice", "h1").await.unwrap();
+    match db.insert_user("alice", "h2").await {
         Err(DbError::UniqueViolation) => {}
         other => panic!("expected UniqueViolation, got {:?}", other),
     }
@@ -159,7 +159,7 @@ async fn pg_user_update_password_and_find_password_by_id_round_trip() {
     let Some(db) = repo("user_pw").await else {
         return;
     };
-    db.insert_user("alice", "old-hash", 1).await.unwrap();
+    db.insert_user("alice", "old-hash").await.unwrap();
     let uid = db.find_by_username("alice").await.unwrap().unwrap().id;
     assert_eq!(
         db.find_password_by_id(uid).await.unwrap().as_deref(),
@@ -175,14 +175,35 @@ async fn pg_user_update_password_and_find_password_by_id_round_trip() {
 }
 
 #[tokio::test]
+async fn pg_user_update_own_username_round_trip_and_duplicate() {
+    let Some(db) = repo("user_rename").await else {
+        return;
+    };
+    db.insert_user("alice", "h1").await.unwrap();
+    db.insert_user("bob", "h2").await.unwrap();
+    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
+
+    assert_eq!(db.update_own_username(alice, "alice_new").await.unwrap(), 1);
+    assert!(db.find_by_username("alice").await.unwrap().is_none());
+    assert!(db.find_by_username("alice_new").await.unwrap().is_some());
+
+    match db.update_own_username(alice, "bob").await {
+        Err(DbError::UniqueViolation) => {}
+        other => panic!("expected UniqueViolation, got {:?}", other),
+    }
+    assert_eq!(db.update_own_username(999_999, "nobody").await.unwrap(), 0);
+    cleanup(&db).await;
+}
+
+#[tokio::test]
 async fn pg_user_update_fields_only_touches_present_columns() {
     let Some(db) = repo("user_upd").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let uid = db.find_by_username("alice").await.unwrap().unwrap().id;
     assert_eq!(
-        db.update_user_fields(uid, None, Some(7), None, None, None)
+        db.update_user_fields(uid, Some(7), None, None, None)
             .await
             .unwrap(),
         1
@@ -197,7 +218,7 @@ async fn pg_user_update_fields_only_touches_present_columns() {
     assert_eq!(row.1, 0);
     assert!(!row.2);
     assert_eq!(
-        db.update_user_fields(uid, None, None, None, None, None)
+        db.update_user_fields(uid, None, None, None, None)
             .await
             .unwrap(),
         0
@@ -215,7 +236,7 @@ async fn pg_user_reset_traffic_zeros_user_and_owned_rules_atomically() {
         .execute(&db.pool)
         .await
         .unwrap();
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let uid = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query("UPDATE users SET traffic_used = 500 WHERE id = $1")
         .bind(uid)
@@ -324,7 +345,7 @@ async fn pg_user_delete_non_admin_protects_admins() {
     let Some(db) = repo("user_del").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     assert_eq!(db.delete_non_admin(alice).await.unwrap(), 1);
     assert!(!db.exists_by_id(alice).await.unwrap());
@@ -342,7 +363,7 @@ async fn pg_delete_user_cascade_removes_rules_groups_profiles_and_user() {
     let Some(db) = repo("user_cascade").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let uid = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1180,7 +1201,7 @@ async fn pg_rule_list_active_for_config_filters_banned_paused_overquota() {
     let Some(db) = repo("rule_filter").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1312,7 +1333,7 @@ async fn pg_traffic_batch_applies_to_rule_and_user() {
     let Some(db) = repo("traffic_apply").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1362,7 +1383,7 @@ async fn pg_traffic_batch_other_group_rule_yields_othergrouprule_and_rolls_back(
     let Some(db) = repo("traffic_og").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     for gid in [50, 60] {
         sqlx::query(
@@ -1437,7 +1458,7 @@ async fn pg_traffic_batch_unknown_rule_is_unavailable_not_skipped() {
     let Some(db) = repo("traffic_unavail").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1490,7 +1511,7 @@ async fn pg_traffic_batch_single_entry_overflow() {
     let Some(db) = repo("traffic_ov1").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1531,7 +1552,7 @@ async fn pg_traffic_batch_duplicate_rule_ids_cumulative_overflow() {
     let Some(db) = repo("traffic_ovdup").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1580,7 +1601,7 @@ async fn pg_traffic_batch_user_cumulative_overflow_across_rules() {
     let Some(db) = repo("traffic_ovuser").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1643,7 +1664,7 @@ async fn pg_traffic_batch_exactly_i64_max_is_accepted() {
     let Some(db) = repo("traffic_max").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -1699,7 +1720,7 @@ async fn pg_traffic_batch_duplicate_rule_ids_are_aggregated() {
     let Some(db) = repo("traffic_aggr").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -2045,122 +2066,16 @@ async fn pg_shared_groups_admin_inbound_only() {
     cleanup(&db).await;
 }
 
-// ── v0.4.10 PR3: app_settings + insert_user_from_plan (PG parity) ──
+// ── User defaults ──
 
-#[tokio::test]
-async fn pg_settings_get_returns_none_when_unseeded() {
-    let Some(db) = repo("set_unseeded").await else {
-        return;
-    };
-    let s = db.get_registration_settings().await.unwrap();
-    assert!(
-        s.is_none(),
-        "fresh PG DB must have no app_settings row (PG)"
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_settings_insert_if_absent_is_idempotent() {
-    let Some(db) = repo("set_idem").await else {
-        return;
-    };
-    db.insert_settings_if_absent(true, 1, &[1]).await.unwrap();
-    // Admin disables; then "restart" re-runs insert_if_absent(true).
-    db.set_registration_settings(false, 1, &[1]).await.unwrap();
-    db.insert_settings_if_absent(true, 1, &[1]).await.unwrap();
-    let s = db.get_registration_settings().await.unwrap().unwrap();
-    assert!(
-        !s.registration_enabled,
-        "env-var seed must NOT re-enable registration after admin disabled it (PG)"
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_settings_set_upserts_when_no_row() {
-    let Some(db) = repo("set_upsert").await else {
-        return;
-    };
-    assert!(db.get_registration_settings().await.unwrap().is_none());
-    db.set_registration_settings(true, 1, &[1]).await.unwrap();
-    let s = db.get_registration_settings().await.unwrap().unwrap();
-    assert!(s.registration_enabled, "upsert must create the row (PG)");
-    cleanup(&db).await;
-}
-
-/// v0.4.21 PR2: PG registration settings round-trip allowed_plan_ids
-/// through JSON TEXT column.
-#[tokio::test]
-async fn pg_settings_allowed_plan_ids_round_trip() {
-    let Some(db) = repo("allowed_r").await else {
-        return;
-    };
-    // Seed plan 2 for multi-plan test.
-    let pool = db.pool.clone();
-    sqlx::query(
-        "INSERT INTO plans (id, name, max_rules, traffic, speed_limit, ip_limit, price) \
-         VALUES (2, 'premium', 10, 0, 0, 5, '9.99') ON CONFLICT (id) DO NOTHING",
-    )
-    .execute(&pool)
-    .await
-    .unwrap();
-
-    // Multi-plan settings.
-    db.set_registration_settings(true, 1, &[1, 2])
-        .await
-        .unwrap();
-    let s = db.get_registration_settings().await.unwrap().unwrap();
-    assert!(s.registration_enabled);
-    assert_eq!(s.default_registration_plan_id, 1);
-    assert_eq!(s.allowed_plan_ids, vec![1, 2], "PG multi-plan round-trip");
-
-    // Unseeded row insert must also carry allowed_plan_ids.
-    sqlx::query("DELETE FROM app_settings WHERE id = 1")
-        .execute(&pool)
-        .await
-        .unwrap();
-    db.insert_settings_if_absent(true, 2, &[2, 1])
-        .await
-        .unwrap();
-    let s2 = db.get_registration_settings().await.unwrap().unwrap();
-    assert!(s2.registration_enabled);
-    assert_eq!(s2.default_registration_plan_id, 2);
-    assert_eq!(
-        s2.allowed_plan_ids,
-        vec![2, 1],
-        "PG unseeded round-trip (order preserved)"
-    );
-
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_insert_user_from_plan_inherits_quota_and_handles_missing_plan() {
-    let Some(db) = repo("iup").await else { return };
-    let n = db.insert_user_from_plan("alice", "hash", 1).await.unwrap();
-    assert_eq!(n, 1, "user should be created for an existing plan (PG)");
-    let user = db.find_by_username("alice").await.unwrap().unwrap();
-    assert_eq!(user.plan_id, Some(1));
-    assert_eq!(user.max_rules, 5, "max_rules inherited from plan (PG)");
-    let n = db.insert_user_from_plan("bob", "hash", 999).await.unwrap();
-    assert_eq!(n, 0, "missing plan must yield 0 rows (PG)");
-    assert!(
-        db.find_by_username("bob").await.unwrap().is_none(),
-        "no user for missing plan (PG)"
-    );
-    cleanup(&db).await;
-}
-
-/// v1.2 regression (PG parity): a freshly-registered user has NO usable device
-/// groups by design — all_device_groups stays false, user_device_groups empty,
-/// so a new user cannot forward until a plan/admin grants authorization.
+/// PG parity: a freshly-created user has the fixed default quota and NO usable
+/// device groups; an admin must grant access explicitly.
 #[tokio::test]
 async fn pg_new_user_has_no_device_groups_by_default() {
     let Some(db) = repo("newuser_nogroups").await else {
         return;
     };
-    db.insert_user_from_plan("carol", "hash", 1).await.unwrap();
+    db.insert_user("carol", "hash").await.unwrap();
     let carol = db
         .find_by_username("carol")
         .await
@@ -2189,62 +2104,6 @@ async fn pg_new_user_has_no_device_groups_by_default() {
         db.is_user_restricted(carol.id).await.unwrap(),
         "a non-admin without all_device_groups is restricted (PG)"
     );
-    cleanup(&db).await;
-}
-
-/// PostgreSQL parity: registration must inherit the selected plan's line
-/// authorization together with its quotas.
-#[tokio::test]
-async fn pg_insert_user_from_plan_inherits_plan_group_authorization() {
-    let Some(db) = repo("registration_plan_groups").await else {
-        return;
-    };
-    seed_device_group(&db, 60, 1).await;
-
-    let restricted_plan = db
-        .create_plan_with_groups(
-            "restricted",
-            5,
-            1_000,
-            "0",
-            "data",
-            0,
-            false,
-            false,
-            "",
-            false,
-            &[60],
-        )
-        .await
-        .unwrap();
-    db.insert_user_from_plan("restricted-user", "hash", restricted_plan)
-        .await
-        .unwrap();
-    let restricted = db
-        .find_by_username("restricted-user")
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(!restricted.all_device_groups);
-    assert_eq!(
-        db.list_user_device_groups(restricted.id).await.unwrap(),
-        vec![60],
-        "a restricted plan grants exactly its configured lines at registration (PG)"
-    );
-
-    let all_plan = db
-        .create_plan_with_groups("all", 5, 1_000, "0", "data", 0, false, false, "", true, &[])
-        .await
-        .unwrap();
-    db.insert_user_from_plan("all-user", "hash", all_plan)
-        .await
-        .unwrap();
-    let all = db.find_by_username("all-user").await.unwrap().unwrap();
-    assert!(
-        all.all_device_groups,
-        "an all-lines plan grants all lines immediately (PG)"
-    );
-    assert!(db.list_user_device_groups(all.id).await.unwrap().is_empty());
     cleanup(&db).await;
 }
 
@@ -2320,7 +2179,7 @@ async fn pg_ban_bumps_token_version() {
     .execute(&db.pool)
     .await
     .unwrap();
-    db.update_user_fields(2, None, None, None, Some(true), None)
+    db.update_user_fields(2, None, None, Some(true), None)
         .await
         .unwrap();
     let s = db.find_auth_state_by_id(2).await.unwrap().unwrap();
@@ -2341,7 +2200,7 @@ async fn pg_unban_does_not_bump_token_version() {
     .execute(&db.pool)
     .await
     .unwrap();
-    db.update_user_fields(2, None, None, None, Some(false), None)
+    db.update_user_fields(2, None, None, Some(false), None)
         .await
         .unwrap();
     let s = db.find_auth_state_by_id(2).await.unwrap().unwrap();
@@ -2686,7 +2545,7 @@ async fn pg_shared_groups_excludes_other_regular_users_groups() {
 
 /// v1.0.7: list_shared_groups still RETURNS a hidden group (carrying the
 /// `hidden` flag); only the node-status handler drops it, so the rule dropdown
-/// / shop keep listing hidden lines. Admins see it too (PG).
+/// keeps listing hidden lines. Admins see it too (PG).
 #[tokio::test]
 async fn pg_shared_groups_carries_hidden_flag_and_still_lists_hidden() {
     let Some(db) = repo("shgrp_hidden").await else {
@@ -2745,7 +2604,7 @@ async fn pg_user_is_admin_and_exists_by_id_distinguish_known_rows() {
     assert!(db.is_admin(1).await.unwrap());
     assert!(!db.exists_by_id(999_999).await.unwrap());
     assert!(!db.is_admin(999_999).await.unwrap());
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let uid = db.find_by_username("alice").await.unwrap().unwrap().id;
     assert!(db.exists_by_id(uid).await.unwrap());
     assert!(!db.is_admin(uid).await.unwrap());
@@ -2758,7 +2617,7 @@ async fn pg_user_delete_cascade_clears_rules_groups_profiles_and_user() {
     let Some(db) = repo("cascade_clear").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let uid = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query("INSERT INTO device_groups (id, name, group_type, token, uid) VALUES (1, 'g1', 'in', 'tok-1', $1)")
         .bind(uid).execute(&db.pool).await.unwrap();
@@ -3056,7 +2915,7 @@ async fn pg_traffic_batch_single_entry_overflow_rejects_and_rolls_back() {
     let Some(db) = repo("traf_ov_rollback").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query("INSERT INTO device_groups (id, name, group_type, token, uid) VALUES (50, 'gin', 'in', 'tok-50', $1)")
         .bind(alice).execute(&db.pool).await.unwrap();
@@ -3089,7 +2948,7 @@ async fn pg_traffic_batch_single_entry_overflow_rejects_and_rolls_back() {
 // ── v1.0.8: device-group rate billing ──
 
 async fn seed_group_with_rate(db: &PgRepository, gid: i64, rate: f64) {
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid, rate) \
@@ -3245,7 +3104,7 @@ async fn pg_traffic_batch_rate_1_5_rounds_correctly() {
 // ── v1.0.8: suspension + expiry gating ──
 
 async fn seed_active_rule(db: &PgRepository) -> i64 {
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -3299,541 +3158,6 @@ async fn pg_suspended_user_rule_is_filtered_and_resumes_on_unsuspend() {
     cleanup(&db).await;
 }
 
-#[tokio::test]
-async fn pg_expired_plan_rule_is_filtered_and_resumes_after_renewal() {
-    let Some(db) = repo("expiry_filter").await else {
-        return;
-    };
-    let alice = seed_active_rule(&db).await;
-    sqlx::query("UPDATE users SET plan_expire_at = '2000-01-01 00:00:00' WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        db.list_active_for_config(50).await.unwrap().len(),
-        0,
-        "expired-plan user's rule must be filtered (PG)"
-    );
-
-    sqlx::query("UPDATE users SET plan_expire_at = '2099-01-01 00:00:00' WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        db.list_active_for_config(50).await.unwrap().len(),
-        1,
-        "rule must reappear after renewal (PG)"
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_null_plan_expire_at_is_no_expiry() {
-    let Some(db) = repo("null_expiry").await else {
-        return;
-    };
-    let alice = seed_active_rule(&db).await;
-    sqlx::query("UPDATE users SET plan_expire_at = NULL WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(db.list_active_for_config(50).await.unwrap().len(), 1);
-    cleanup(&db).await;
-}
-
-// ── v1.0.8: plan purchase (buy_plan) ──
-
-async fn seed_buyer_and_plan(
-    db: &PgRepository,
-    balance: &str,
-    plan_traffic: i64,
-    plan_price: &str,
-    duration_days: i32,
-    reset_traffic: bool,
-) -> (i64, i64) {
-    db.insert_user("alice", "h", 1).await.unwrap();
-    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
-    sqlx::query("UPDATE users SET balance = $1 WHERE id = $2")
-        .bind(balance)
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    let pid = db
-        .insert_plan(
-            "p1",
-            10,
-            plan_traffic,
-            plan_price,
-            if duration_days > 0 { "time" } else { "data" },
-            duration_days,
-            false,
-            reset_traffic,
-            "desc",
-            false,
-        )
-        .await
-        .unwrap();
-    (alice, pid)
-}
-
-#[tokio::test]
-async fn pg_buy_plan_stacks_traffic_and_charges_balance() {
-    let Some(db) = repo("buy_stack").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1_000_000, "30.00", 0, false).await;
-    // RENEW: alice is already on this plan (plan_id = pid) with 500 quota left.
-    // Re-buying the SAME plan stacks traffic (加流量).
-    sqlx::query("UPDATE users SET traffic_limit = 500, plan_id = $1 WHERE id = $2")
-        .bind(pid)
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-
-    db.buy_plan(
-        alice,
-        pid,
-        "p1",
-        3000,
-        1_000_000,
-        10,
-        0,
-        false,
-        false,
-        &[],
-        &[],
-    )
-    .await
-    .unwrap();
-
-    let (balance, traffic_limit, max_rules, plan_id): (String, i64, i32, Option<i64>) =
-        sqlx::query_as(
-            "SELECT balance, traffic_limit, max_rules, plan_id FROM users WHERE id = $1",
-        )
-        .bind(alice)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(balance, "70");
-    assert_eq!(
-        traffic_limit, 1_000_500,
-        "renewing the same plan must stack traffic on existing quota (PG)"
-    );
-    assert_eq!(max_rules, 10);
-    assert_eq!(plan_id, Some(pid));
-
-    let orders: Vec<relay_shared::models::Order> = db.list_orders_by_user(alice).await.unwrap();
-    assert_eq!(orders.len(), 1);
-    assert_eq!(orders[0].plan_name, "p1");
-    assert_eq!(orders[0].price, "30");
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_reset_traffic_zeros_usage() {
-    let Some(db) = repo("buy_reset").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1_000_000, "10.00", 0, true).await;
-    sqlx::query("UPDATE users SET traffic_used = 9999 WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-
-    db.buy_plan(
-        alice,
-        pid,
-        "p1",
-        1000,
-        1_000_000,
-        10,
-        0,
-        true,
-        false,
-        &[],
-        &[],
-    )
-    .await
-    .unwrap();
-
-    let used: (i64,) = sqlx::query_as("SELECT traffic_used FROM users WHERE id = $1")
-        .bind(alice)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(used.0, 0, "reset_traffic must zero traffic_used (PG)");
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_insufficient_balance_is_rejected_and_rolls_back() {
-    let Some(db) = repo("buy_insuf").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "5.00", 1_000_000, "30.00", 0, false).await;
-    sqlx::query("UPDATE users SET plan_id = NULL WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-
-    let err = db
-        .buy_plan(
-            alice,
-            pid,
-            "p1",
-            3000,
-            1_000_000,
-            10,
-            0,
-            false,
-            false,
-            &[],
-            &[],
-        )
-        .await
-        .unwrap_err();
-    assert!(matches!(err, BuyPlanError::InsufficientBalance));
-
-    let (balance, plan_id): (String, Option<i64>) =
-        sqlx::query_as("SELECT balance, plan_id FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        balance, "5.00",
-        "balance must be untouched on rollback (PG)"
-    );
-    assert_eq!(plan_id, None);
-    let orders: Vec<relay_shared::models::Order> = db.list_orders_by_user(alice).await.unwrap();
-    assert_eq!(orders.len(), 0, "no order row on insufficient balance (PG)");
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_time_plan_sets_future_expiry() {
-    let Some(db) = repo("buy_time").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 0, "5.00", 30, false).await;
-
-    db.buy_plan(alice, pid, "p1", 500, 0, 10, 30, false, false, &[], &[])
-        .await
-        .unwrap();
-
-    let expire: (Option<String>,) =
-        sqlx::query_as("SELECT plan_expire_at::text FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    let exp = expire.0.expect("time plan must set an expiry (PG)");
-    let now: (String,) = sqlx::query_as("SELECT NOW()::text")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(
-        exp > now.0,
-        "expiry must be in the future (PG): {exp} <= {}",
-        now.0
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_renewal_stacks_expiry_from_current_end() {
-    let Some(db) = repo("buy_renew").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 0, "5.00", 30, false).await;
-    // RENEW: plan_id = pid makes re-buying the same plan a renew (extend FROM
-    // the existing far-future expiry, not clip to now + 30).
-    sqlx::query(
-        "UPDATE users SET plan_expire_at = '2099-12-31 00:00:00', plan_id = $1 WHERE id = $2",
-    )
-    .bind(pid)
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-
-    db.buy_plan(alice, pid, "p1", 500, 0, 10, 30, false, false, &[], &[])
-        .await
-        .unwrap();
-
-    let expire: (Option<String>,) =
-        sqlx::query_as("SELECT plan_expire_at::text FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    let expire = expire.0.expect("renewal must keep an expiry (PG)");
-    assert!(
-        expire.starts_with("2100-"),
-        "renewal must stack from current expiry (PG), got {expire}"
-    );
-    cleanup(&db).await;
-}
-
-/// v1.0.9: switching to a DIFFERENT plan replaces quota with the new plan's
-/// amount (not stacked) and resets usage to 0.
-#[tokio::test]
-async fn pg_buy_plan_switch_replaces_traffic_and_resets_used() {
-    let Some(db) = repo("buy_switch_traffic").await else {
-        return;
-    };
-    let (alice, pid_a) = seed_buyer_and_plan(&db, "100.00", 1_000, "5.00", 0, false).await;
-    sqlx::query(
-        "UPDATE users SET plan_id = $1, traffic_limit = 800, traffic_used = 300 WHERE id = $2",
-    )
-    .bind(pid_a)
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let pid_b = db
-        .insert_plan("pB", 20, 5_000, "5.00", "data", 0, false, false, "", false)
-        .await
-        .unwrap();
-
-    db.buy_plan(
-        alice,
-        pid_b,
-        "pB",
-        500,
-        5_000,
-        20,
-        0,
-        false,
-        false,
-        &[],
-        &[],
-    )
-    .await
-    .unwrap();
-
-    let (traffic_limit, traffic_used, plan_id): (i64, i64, Option<i64>) =
-        sqlx::query_as("SELECT traffic_limit, traffic_used, plan_id FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        traffic_limit, 5_000,
-        "switch must REPLACE quota with the new plan's amount, not stack (PG)"
-    );
-    assert_eq!(traffic_used, 0, "switch must reset usage to 0 (PG)");
-    assert_eq!(plan_id, Some(pid_b));
-    cleanup(&db).await;
-}
-
-/// v1.0.9: switching to a different time plan recomputes expiry from now.
-#[tokio::test]
-async fn pg_buy_plan_switch_recomputes_expiry_from_now() {
-    let Some(db) = repo("buy_switch_expiry").await else {
-        return;
-    };
-    let (alice, pid_a) = seed_buyer_and_plan(&db, "100.00", 0, "5.00", 30, false).await;
-    sqlx::query(
-        "UPDATE users SET plan_id = $1, plan_expire_at = '2099-12-31 00:00:00' WHERE id = $2",
-    )
-    .bind(pid_a)
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    let pid_b = db
-        .insert_plan("pB", 10, 0, "5.00", "time", 30, false, false, "", false)
-        .await
-        .unwrap();
-
-    db.buy_plan(alice, pid_b, "pB", 500, 0, 10, 30, false, false, &[], &[])
-        .await
-        .unwrap();
-
-    let expire: (Option<String>,) =
-        sqlx::query_as("SELECT plan_expire_at::text FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    let expire = expire.0.expect("switch to a time plan sets an expiry (PG)");
-    assert!(
-        !expire.starts_with("2099-") && !expire.starts_with("2100-"),
-        "switch must recompute expiry from now, not stack from the old plan (PG), got {expire}"
-    );
-    cleanup(&db).await;
-}
-
-/// v1.0.9: renewing the SAME plan (reset_traffic=false) keeps usage and stacks
-/// quota.
-#[tokio::test]
-async fn pg_buy_plan_renew_keeps_traffic_used() {
-    let Some(db) = repo("buy_renew_used").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1_000, "5.00", 0, false).await;
-    sqlx::query(
-        "UPDATE users SET plan_id = $1, traffic_limit = 1000, traffic_used = 400 WHERE id = $2",
-    )
-    .bind(pid)
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-
-    db.buy_plan(alice, pid, "p1", 500, 1_000, 10, 0, false, false, &[], &[])
-        .await
-        .unwrap();
-
-    let (traffic_limit, traffic_used): (i64, i64) =
-        sqlx::query_as("SELECT traffic_limit, traffic_used FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(traffic_limit, 2_000, "renew stacks quota (PG)");
-    assert_eq!(traffic_used, 400, "renew keeps usage (PG)");
-    cleanup(&db).await;
-}
-
-// ── v1.1.0: default plan is not re-seeded on restart ──
-
-/// Postgres parity for [`default_plan_not_reseeded_on_restart`].
-#[tokio::test]
-async fn pg_default_plan_not_reseeded_on_restart() {
-    let Some(db) = repo("default_plan_reseed").await else {
-        return;
-    };
-    assert!(
-        db.list_plans()
-            .await
-            .unwrap()
-            .iter()
-            .any(|p| p.name == "free"),
-        "a fresh DB seeds the default free plan"
-    );
-
-    let keep = db
-        .insert_plan(
-            "keep", 10, 1_000, "5.00", "data", 0, false, false, "d", false,
-        )
-        .await
-        .unwrap();
-    sqlx::query("UPDATE app_settings SET default_registration_plan_id = $1")
-        .bind(keep)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    sqlx::query("DELETE FROM plans WHERE id = 1")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-
-    // Simulate a restart: re-apply the baseline schema.
-    apply_pg_schema(&db.pool).await.expect("re-apply schema");
-
-    let names: Vec<String> = db
-        .list_plans()
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|p| p.name)
-        .collect();
-    assert!(
-        !names.contains(&"free".to_string()),
-        "deleted default plan must not reappear after restart"
-    );
-    assert!(names.contains(&"keep".to_string()), "other plans survive");
-
-    cleanup(&db).await;
-}
-
-// ── v1.0.8: plan CRUD ──
-
-#[tokio::test]
-async fn pg_plan_crud_round_trip_and_delete_blocked_when_in_use() {
-    let Some(db) = repo("plan_crud").await else {
-        return;
-    };
-    let pid = db
-        .insert_plan("p1", 10, 1_000, "5.00", "data", 0, false, false, "d", false)
-        .await
-        .unwrap();
-
-    assert_eq!(
-        db.update_plan_fields(
-            pid,
-            Some("p1-renamed"),
-            Some(20),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await
-        .unwrap(),
-        1
-    );
-    let p = db.find_plan_by_id(pid).await.unwrap().unwrap();
-    assert_eq!(p.name, "p1-renamed");
-    assert_eq!(p.max_rules, 20);
-
-    let visible_before = db.list_visible_plans().await.unwrap().len();
-    db.update_plan_fields(
-        pid,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(true),
-        None,
-        None,
-        None,
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        db.list_visible_plans().await.unwrap().len(),
-        visible_before - 1
-    );
-    assert!(db.list_plans().await.unwrap().iter().any(|p| p.id == pid));
-
-    assert_eq!(db.count_users_on_plan(pid).await.unwrap(), 0);
-    assert_eq!(db.delete_plan(pid).await.unwrap(), 1);
-    assert!(db.find_plan_by_id(pid).await.unwrap().is_none());
-
-    let pid2 = db
-        .insert_plan("p2", 5, 0, "0", "data", 0, false, false, "", false)
-        .await
-        .unwrap();
-    db.insert_user("bob", "h", 1).await.unwrap();
-    let bob = db.find_by_username("bob").await.unwrap().unwrap().id;
-    sqlx::query("UPDATE users SET plan_id = $1 WHERE id = $2")
-        .bind(pid2)
-        .bind(bob)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(db.count_users_on_plan(pid2).await.unwrap(), 1);
-    cleanup(&db).await;
-}
-
-// ── v1.0.9: plan ↔ device-group grants + purchase authorization ──
-
 async fn seed_device_group(db: &PgRepository, gid: i64, uid: i64) {
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid) \
@@ -3845,590 +3169,6 @@ async fn seed_device_group(db: &PgRepository, gid: i64, uid: i64) {
     .execute(&db.pool)
     .await
     .unwrap();
-}
-
-#[tokio::test]
-async fn pg_create_plan_with_groups_persists_plan_and_grants() {
-    let Some(db) = repo("create_plan_grp").await else {
-        return;
-    };
-    seed_device_group(&db, 60, 1).await;
-    seed_device_group(&db, 61, 1).await;
-    let id = db
-        .create_plan_with_groups(
-            "combo",
-            5,
-            1000,
-            "5.00",
-            "data",
-            0,
-            false,
-            false,
-            "d",
-            false,
-            &[60, 61],
-        )
-        .await
-        .unwrap();
-    let p = db.find_plan_by_id(id).await.unwrap().expect("plan created");
-    assert_eq!(p.name, "combo");
-    assert_eq!(db.list_plan_device_groups(id).await.unwrap(), vec![60, 61]);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_clear_user_plan_revokes_groups_and_pauses_rules() {
-    let Some(db) = repo("clear_user_plan").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 70, alice).await;
-    sqlx::query("UPDATE users SET plan_id = $1, all_device_groups = TRUE WHERE id = $2")
-        .bind(pid)
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    db.set_user_device_groups(alice, &[70]).await.unwrap();
-    sqlx::query(
-        "INSERT INTO forward_rules (id, name, uid, listen_port, device_group_in, \
-         target_addr, target_port, paused) VALUES (300, 'r', $1, 21000, 70, '127.0.0.1', 80, FALSE)",
-    )
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-
-    let affected = db.clear_user_plan(alice).await.unwrap();
-    assert_eq!(affected, 1);
-
-    let (plan_id, all): (Option<i64>, bool) =
-        sqlx::query_as("SELECT plan_id, all_device_groups FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(plan_id, None);
-    assert!(!all, "all_device_groups must be cleared (PG)");
-    assert!(db.list_user_device_groups(alice).await.unwrap().is_empty());
-    let (paused, auto): (bool, bool) =
-        sqlx::query_as("SELECT paused, auto_paused FROM forward_rules WHERE id = 300")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(
-        paused && auto,
-        "rule must be system-paused after clear (PG)"
-    );
-
-    assert_eq!(db.clear_user_plan(1).await.unwrap(), 0);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_plan_device_groups_round_trip_and_replace() {
-    let Some(db) = repo("plan_dg_rtrip").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 51, alice).await;
-    seed_device_group(&db, 52, alice).await;
-
-    db.set_plan_device_groups(pid, &[50, 51]).await.unwrap();
-    assert_eq!(db.list_plan_device_groups(pid).await.unwrap(), vec![50, 51]);
-
-    db.set_plan_device_groups(pid, &[52]).await.unwrap();
-    assert_eq!(db.list_plan_device_groups(pid).await.unwrap(), vec![52]);
-
-    db.set_plan_device_groups(pid, &[50, 50, 51]).await.unwrap();
-    assert_eq!(db.list_plan_device_groups(pid).await.unwrap(), vec![50, 51]);
-    cleanup(&db).await;
-}
-
-/// v1.0.8: purchase REPLACES authorization, so a group the user already had
-/// that ALSO appears in the new plan's grant set must end up exactly once
-/// (mirrors the SQLite test).
-#[tokio::test]
-async fn pg_buy_plan_new_authorized_set_has_no_duplicate_groups() {
-    let Some(db) = repo("buy_dg_dedup").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 51, alice).await;
-    db.set_user_device_groups(alice, &[50]).await.unwrap();
-    db.set_plan_device_groups(pid, &[50, 51]).await.unwrap();
-
-    db.buy_plan(
-        alice,
-        pid,
-        "p1",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[50, 51],
-        &[50, 51],
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(
-        db.list_user_device_groups(alice).await.unwrap(),
-        vec![50, 51]
-    );
-    let all: (bool,) = sqlx::query_as("SELECT all_device_groups FROM users WHERE id = $1")
-        .bind(alice)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(!all.0);
-    cleanup(&db).await;
-}
-
-/// v1.0.8: purchase REPLACES authorization — old groups are cleared. If the
-/// user previously had groups not in the new plan, those are removed and
-/// rules bound to them are paused. Mirrors the SQLite test.
-#[tokio::test]
-async fn pg_buy_plan_replaces_authorization_clears_old_groups() {
-    let Some(db) = repo("buy_replaces_auth").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 51, alice).await;
-    seed_device_group(&db, 52, alice).await;
-    // Alice previously had groups 50 and 51.
-    db.set_user_device_groups(alice, &[50, 51]).await.unwrap();
-    // Plan grants only group 52.
-    db.set_plan_device_groups(pid, &[52]).await.unwrap();
-
-    // Create a rule bound to group 50 (will be paused after purchase).
-    sqlx::query(
-        "INSERT INTO forward_rules \
-         (id, name, uid, listen_port, device_group_in, target_addr, target_port, paused) \
-         VALUES (100, 'r100', $1, 20000, 50, '127.0.0.1', 80, FALSE)",
-    )
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-
-    // v1.0.8: new_authorized = {52} (the plan's grants).
-    db.buy_plan(
-        alice,
-        pid,
-        "p1",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[52],
-        &[52],
-    )
-    .await
-    .unwrap();
-
-    // Result: {52} — old groups 50, 51 are cleared.
-    assert_eq!(db.list_user_device_groups(alice).await.unwrap(), vec![52]);
-    // The rule bound to group 50 is now paused.
-    let paused: (bool,) = sqlx::query_as("SELECT paused FROM forward_rules WHERE id = 100")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(
-        paused.0,
-        "rule bound to removed group should be paused (PG)"
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_grant_all_sets_flag() {
-    let Some(db) = repo("buy_grant_all").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-
-    db.buy_plan(alice, pid, "p1", 500, 1000, 10, 0, false, true, &[], &[])
-        .await
-        .unwrap();
-
-    let all: (bool,) = sqlx::query_as("SELECT all_device_groups FROM users WHERE id = $1")
-        .bind(alice)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(
-        all.0,
-        "grant_all_groups must set the all_device_groups flag (PG)"
-    );
-    cleanup(&db).await;
-}
-
-/// v1.0.8 regression (PG): downgrading from a grant-all plan to a per-group
-/// plan must RESET all_device_groups back to FALSE. Mirrors the SQLite test.
-#[tokio::test]
-async fn pg_buy_plan_grant_all_then_per_group_resets_all_flag() {
-    let Some(db) = repo("buy_grant_all_downgrade").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 52, alice).await;
-
-    // 1) Buy a grant-all plan → all_device_groups = TRUE.
-    db.buy_plan(alice, pid, "all", 100, 1000, 10, 0, false, true, &[], &[])
-        .await
-        .unwrap();
-    let all: (bool,) = sqlx::query_as("SELECT all_device_groups FROM users WHERE id = $1")
-        .bind(alice)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(all.0, "grant-all purchase must set the flag (PG)");
-
-    // 2) Downgrade to a per-group plan granting only {52}.
-    db.buy_plan(
-        alice,
-        pid,
-        "ltd",
-        100,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[52],
-        &[52],
-    )
-    .await
-    .unwrap();
-
-    let all: (bool,) = sqlx::query_as("SELECT all_device_groups FROM users WHERE id = $1")
-        .bind(alice)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(
-        !all.0,
-        "downgrade to a per-group plan must reset all_device_groups to FALSE (PG)"
-    );
-    assert_eq!(db.list_user_device_groups(alice).await.unwrap(), vec![52]);
-    cleanup(&db).await;
-}
-
-/// v1.0.8: re-buying a plan that re-grants a group must auto-resume a rule
-/// this system previously auto-paused on that group. Mirrors the SQLite test.
-#[tokio::test]
-async fn pg_buy_plan_resumes_auto_paused_rules_when_group_reauthorized() {
-    let Some(db) = repo("buy_plan_resume").await else {
-        return;
-    };
-    let (alice, pid_a) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 51, alice).await;
-    let pid_b = db
-        .insert_plan("pB", 10, 1000, "5.00", "data", 0, false, false, "", false)
-        .await
-        .unwrap();
-    db.set_plan_device_groups(pid_a, &[50]).await.unwrap();
-    db.set_plan_device_groups(pid_b, &[51]).await.unwrap();
-
-    sqlx::query(
-        "INSERT INTO forward_rules \
-         (id, name, uid, listen_port, device_group_in, target_addr, target_port, paused) \
-         VALUES (200, 'r200', $1, 20000, 50, '127.0.0.1', 80, FALSE)",
-    )
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    db.buy_plan(
-        alice,
-        pid_a,
-        "pA",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[50],
-        &[50],
-    )
-    .await
-    .unwrap();
-
-    db.buy_plan(
-        alice,
-        pid_b,
-        "pB",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[51],
-        &[51],
-    )
-    .await
-    .unwrap();
-    let (paused, auto_paused): (bool, bool) =
-        sqlx::query_as("SELECT paused, auto_paused FROM forward_rules WHERE id = 200")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(
-        paused && auto_paused,
-        "buy_plan must auto-pause rule 200 (PG)"
-    );
-
-    db.buy_plan(
-        alice,
-        pid_a,
-        "pA",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[50],
-        &[50],
-    )
-    .await
-    .unwrap();
-    let (paused, auto_paused): (bool, bool) =
-        sqlx::query_as("SELECT paused, auto_paused FROM forward_rules WHERE id = 200")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(
-        !paused && !auto_paused,
-        "re-authorizing group 50 must auto-resume the rule buy_plan itself paused (PG)"
-    );
-    cleanup(&db).await;
-}
-
-/// v1.0.8: a rule the user paused THEMSELVES (auto_paused cleared) must NOT be
-/// silently revived by a later purchase. Mirrors the SQLite test.
-#[tokio::test]
-async fn pg_buy_plan_does_not_resume_manually_paused_rules() {
-    let Some(db) = repo("buy_plan_no_resume").await else {
-        return;
-    };
-    let (alice, pid_a) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 51, alice).await;
-    let pid_b = db
-        .insert_plan("pB", 10, 1000, "5.00", "data", 0, false, false, "", false)
-        .await
-        .unwrap();
-    db.set_plan_device_groups(pid_a, &[50]).await.unwrap();
-    db.set_plan_device_groups(pid_b, &[51]).await.unwrap();
-
-    sqlx::query(
-        "INSERT INTO forward_rules \
-         (id, name, uid, listen_port, device_group_in, target_addr, target_port, paused) \
-         VALUES (201, 'r201', $1, 20001, 50, '127.0.0.1', 80, FALSE)",
-    )
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-    db.buy_plan(
-        alice,
-        pid_a,
-        "pA",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[50],
-        &[50],
-    )
-    .await
-    .unwrap();
-
-    db.buy_plan(
-        alice,
-        pid_b,
-        "pB",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[51],
-        &[51],
-    )
-    .await
-    .unwrap();
-
-    // Human re-confirms the pause via the on/off switch — clears auto_paused.
-    let scope = crate::db::repo::ResourceScope::All;
-    db.update_rule_fields(
-        201,
-        &scope,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(true),
-    )
-    .await
-    .unwrap();
-    let (_, auto_paused): (bool, bool) =
-        sqlx::query_as("SELECT paused, auto_paused FROM forward_rules WHERE id = 201")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert!(
-        !auto_paused,
-        "an explicit paused write must clear auto_paused (PG)"
-    );
-
-    db.buy_plan(
-        alice,
-        pid_a,
-        "pA",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[50],
-        &[50],
-    )
-    .await
-    .unwrap();
-    let (paused,): (bool,) = sqlx::query_as("SELECT paused FROM forward_rules WHERE id = 201")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert!(
-        paused,
-        "a manually-paused rule must NOT be auto-resumed by a later purchase (PG)"
-    );
-    cleanup(&db).await;
-}
-
-/// v1.0.8: REPLACE semantics — buying a second (different) plan replaces the
-/// first plan's authorization rather than stacking it. Mirrors the SQLite
-/// test.
-#[tokio::test]
-async fn pg_second_plan_purchase_replaces_first_plan_groups() {
-    let Some(db) = repo("multi_plan_stack").await else {
-        return;
-    };
-    let (alice, pid_a) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    seed_device_group(&db, 51, alice).await;
-    let pid_b = db
-        .insert_plan("pB", 10, 1000, "5.00", "data", 0, false, false, "", false)
-        .await
-        .unwrap();
-    db.set_plan_device_groups(pid_a, &[50]).await.unwrap();
-    db.set_plan_device_groups(pid_b, &[51]).await.unwrap();
-
-    db.buy_plan(
-        alice,
-        pid_a,
-        "pA",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[50],
-        &[50],
-    )
-    .await
-    .unwrap();
-    db.buy_plan(
-        alice,
-        pid_b,
-        "pB",
-        500,
-        1000,
-        10,
-        0,
-        false,
-        false,
-        &[51],
-        &[51],
-    )
-    .await
-    .unwrap();
-
-    assert_eq!(db.list_user_device_groups(alice).await.unwrap(), vec![51]);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_delete_plan_cascades_grant_rows() {
-    let Some(db) = repo("del_plan_cascade").await else {
-        return;
-    };
-    let pid = db
-        .insert_plan("p1", 10, 1000, "5.00", "data", 0, false, false, "", false)
-        .await
-        .unwrap();
-    seed_device_group(&db, 50, 1).await;
-    db.set_plan_device_groups(pid, &[50]).await.unwrap();
-    assert_eq!(db.list_plan_device_groups(pid).await.unwrap(), vec![50]);
-
-    db.delete_plan(pid).await.unwrap();
-    assert!(db.list_plan_device_groups(pid).await.unwrap().is_empty());
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_expiry_does_not_revoke_granted_groups() {
-    let Some(db) = repo("expiry_no_revoke").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 0, "5.00", 30, false).await;
-    seed_device_group(&db, 50, alice).await;
-    db.set_plan_device_groups(pid, &[50]).await.unwrap();
-
-    db.buy_plan(alice, pid, "p1", 500, 0, 10, 30, false, false, &[50], &[50])
-        .await
-        .unwrap();
-    assert_eq!(db.list_user_device_groups(alice).await.unwrap(), vec![50]);
-
-    sqlx::query("UPDATE users SET plan_expire_at = '2000-01-01 00:00:00' WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        db.list_user_device_groups(alice).await.unwrap(),
-        vec![50],
-        "expiry must not revoke granted device groups (PG)"
-    );
-    cleanup(&db).await;
 }
 
 /// v0.4.11 PR3: Migration does NOT pause cross-owner shared inbound rules.
@@ -4458,133 +3198,7 @@ async fn pg_migration_does_not_pause_cross_owner_shared_inbound_rules() {
     cleanup(&db).await;
 }
 
-/// PostgreSQL parity for max-rule downgrade reconciliation. The paused rules
-/// must remain paused after a later upgrade until the user resumes them.
-#[tokio::test]
-async fn pg_buy_plan_pauses_newest_rules_above_new_max_without_auto_resume() {
-    let Some(db) = repo("buy_plan_limit_reconcile").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 0, "0", 0, false).await;
-    seed_device_group(&db, 50, alice).await;
-    for (id, port) in [(100, 20_000), (101, 20_001), (102, 20_002)] {
-        sqlx::query(
-            "INSERT INTO forward_rules \
-             (id, name, uid, listen_port, device_group_in, target_addr, target_port, paused) \
-             VALUES ($1, $2, $3, $4, 50, '127.0.0.1', 80, FALSE)",
-        )
-        .bind(id)
-        .bind(format!("rule-{id}"))
-        .bind(alice)
-        .bind(port)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    }
-
-    db.buy_plan(alice, pid, "lower", 0, 0, 1, 0, false, false, &[50], &[50])
-        .await
-        .unwrap();
-    let after_downgrade: Vec<(i64, bool, bool)> = sqlx::query_as(
-        "SELECT id, paused, auto_paused FROM forward_rules WHERE uid = $1 ORDER BY id",
-    )
-    .bind(alice)
-    .fetch_all(&db.pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        after_downgrade,
-        vec![(100, false, false), (101, true, false), (102, true, false)]
-    );
-
-    db.buy_plan(alice, pid, "higher", 0, 0, 3, 0, false, false, &[50], &[50])
-        .await
-        .unwrap();
-    let after_upgrade: Vec<(i64, bool, bool)> = sqlx::query_as(
-        "SELECT id, paused, auto_paused FROM forward_rules WHERE uid = $1 ORDER BY id",
-    )
-    .bind(alice)
-    .fetch_all(&db.pool)
-    .await
-    .unwrap();
-    assert_eq!(after_upgrade, after_downgrade);
-    cleanup(&db).await;
-}
-
 // ── v1.0.7: admin directly edits a user's plan association + expiry ──
-
-/// Only the expiry is written: the plan the user is on at the moment of the
-/// UPDATE stays, even if it changed after the caller last read the user (a
-/// purchase landing between the admin's read and write).
-#[tokio::test]
-async fn pg_admin_set_user_plan_expiry_leaves_plan_id_alone() {
-    let Some(db) = repo("admin_set_plan_expiry").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 0, "5.00", 30, false).await;
-    sqlx::query(
-        "UPDATE users SET plan_id = $1, plan_expire_at = '2030-01-01 00:00:00' WHERE id = $2",
-    )
-    .bind(pid)
-    .bind(alice)
-    .execute(&db.pool)
-    .await
-    .unwrap();
-
-    // Adjust expiry: plan_id is kept.
-    assert_eq!(
-        db.admin_set_user_plan_expiry(alice, Some("2099-12-31 00:00:00".into()))
-            .await
-            .unwrap(),
-        1
-    );
-    let (plan_id, expire): (Option<i64>, Option<String>) =
-        sqlx::query_as("SELECT plan_id, plan_expire_at FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(plan_id, Some(pid));
-    assert_eq!(expire.as_deref(), Some("2099-12-31 00:00:00"));
-
-    // The plan changes underneath (here: removed by another path); a later
-    // expiry edit must not bring any plan_id back. None = never expires.
-    sqlx::query("UPDATE users SET plan_id = NULL WHERE id = $1")
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(db.admin_set_user_plan_expiry(alice, None).await.unwrap(), 1);
-    let (plan_id2, expire2): (Option<i64>, Option<String>) =
-        sqlx::query_as("SELECT plan_id, plan_expire_at FROM users WHERE id = $1")
-            .bind(alice)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(plan_id2, None);
-    assert_eq!(expire2, None);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_admin_set_user_plan_expiry_skips_admin_users() {
-    let Some(db) = repo("admin_set_plan_expiry_skip").await else {
-        return;
-    };
-    sqlx::query("INSERT INTO users (id, username, password, admin) VALUES (90, 'adm', 'x', TRUE)")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    let affected = db
-        .admin_set_user_plan_expiry(90, Some("2099-12-31 00:00:00".into()))
-        .await
-        .unwrap();
-    assert_eq!(
-        affected, 0,
-        "admin users must be skipped (WHERE admin = false)"
-    );
-    cleanup(&db).await;
-}
 
 /// v1.2.0: PG twin of rule_list_auto_restart_rules_excludes_off_and_paused.
 /// The scheduler's query must return ONLY opted-in (`auto_restart_minutes > 0`)
@@ -4652,258 +3266,6 @@ async fn pg_rule_list_auto_restart_rules_excludes_off_and_paused() {
     cleanup(&db).await;
 }
 
-// ── v1.2.0: redeem codes (PG twins of the SQLite contract tests) ──
-//
-// These matter more than a usual twin pair: SQLite gets its safety from
-// process-wide writer serialization, while PG relies on an explicit
-// SELECT ... FOR UPDATE. The invariant ("a code credits exactly once") is the
-// same, but the mechanism enforcing it is NOT, so it has to be verified on
-// both backends.
-
-async fn pg_seed_user(db: &PgRepository, id: i64) {
-    sqlx::query("INSERT INTO users (id, username, password, admin) VALUES ($1, $2, 'x', FALSE)")
-        .bind(id)
-        .bind(format!("u{id}"))
-        .execute(&db.pool)
-        .await
-        .unwrap();
-}
-
-async fn pg_seed_code(db: &PgRepository, code: &str, amount: &str, expires: Option<&str>) -> i64 {
-    db.create_redeem_codes(&[NewRedeemCode {
-        code: code.into(),
-        amount: amount.into(),
-        expires_at: expires.map(str::to_string),
-        batch_id: "b1".into(),
-        remark: String::new(),
-    }])
-    .await
-    .unwrap();
-    sqlx::query_scalar::<_, i64>("SELECT id FROM redeem_codes WHERE code = $1")
-        .bind(code)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap()
-}
-
-async fn pg_balance_of(db: &PgRepository, uid: i64) -> String {
-    sqlx::query_scalar::<_, String>("SELECT balance FROM users WHERE id = $1")
-        .bind(uid)
-        .fetch_one(&db.pool)
-        .await
-        .unwrap()
-}
-
-#[tokio::test]
-async fn pg_redeem_credits_balance_and_marks_code_used() {
-    let Some(db) = repo("redeem_credit").await else {
-        return;
-    };
-    pg_seed_user(&db, 10).await;
-    pg_seed_code(&db, "AAAA1111BBBB2222", "10.50", None).await;
-
-    let (amount, new_balance) = db
-        .redeem_code("AAAA1111BBBB2222", 10, "2026-01-01 00:00:00")
-        .await
-        .expect("redeem must succeed");
-    assert_eq!(amount, "10.50");
-    assert_eq!(new_balance, "10.50");
-    assert_eq!(pg_balance_of(&db, 10).await, "10.50");
-
-    let (status, used_by): (String, Option<i64>) =
-        sqlx::query_as("SELECT status, used_by FROM redeem_codes WHERE code = 'AAAA1111BBBB2222'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(status, "used");
-    assert_eq!(used_by, Some(10));
-    cleanup(&db).await;
-}
-
-/// THE money test on PG: the FOR UPDATE lock + conditional claim must make a
-/// second redemption impossible, with the balance untouched.
-#[tokio::test]
-async fn pg_redeem_twice_credits_only_once() {
-    let Some(db) = repo("redeem_twice").await else {
-        return;
-    };
-    pg_seed_user(&db, 10).await;
-    pg_seed_user(&db, 11).await;
-    pg_seed_code(&db, "CCCC3333DDDD4444", "25", None).await;
-
-    db.redeem_code("CCCC3333DDDD4444", 10, "2026-01-01 00:00:00")
-        .await
-        .expect("first redeem succeeds");
-
-    for uid in [10, 11] {
-        let err = db
-            .redeem_code("CCCC3333DDDD4444", uid, "2026-01-01 00:00:01")
-            .await
-            .expect_err("a spent code must never credit again");
-        assert!(matches!(err, RedeemCodeError::NotRedeemable), "got {err:?}");
-    }
-    assert_eq!(pg_balance_of(&db, 10).await, "25", "no double credit");
-    assert_eq!(pg_balance_of(&db, 11).await, "0", "loser gets nothing");
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_redeem_expired_is_refused_and_stays_unused() {
-    let Some(db) = repo("redeem_expired").await else {
-        return;
-    };
-    pg_seed_user(&db, 10).await;
-    pg_seed_code(&db, "EEEE5555FFFF6666", "5", Some("2026-01-01 00:00:00")).await;
-
-    let err = db
-        .redeem_code("EEEE5555FFFF6666", 10, "2026-01-02 00:00:00")
-        .await
-        .expect_err("past expiry must be refused");
-    assert!(matches!(err, RedeemCodeError::Expired), "got {err:?}");
-    assert_eq!(pg_balance_of(&db, 10).await, "0");
-
-    let status: String =
-        sqlx::query_scalar("SELECT status FROM redeem_codes WHERE code = 'EEEE5555FFFF6666'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(status, "unused", "expiry must not consume the code");
-
-    db.redeem_code("EEEE5555FFFF6666", 10, "2026-01-01 00:00:00")
-        .await
-        .expect("redeem AT the expiry instant is allowed");
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_redeem_refuses_to_overflow_the_balance_ceiling() {
-    let Some(db) = repo("redeem_overflow").await else {
-        return;
-    };
-    pg_seed_user(&db, 10).await;
-    sqlx::query("UPDATE users SET balance = $1 WHERE id = 10")
-        .bind(relay_shared::money::MAX_BALANCE)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    pg_seed_code(&db, "GGGG7777HHHH8888", "1", None).await;
-
-    let err = db
-        .redeem_code("GGGG7777HHHH8888", 10, "2026-01-01 00:00:00")
-        .await
-        .expect_err("overflow must be refused");
-    assert!(
-        matches!(err, RedeemCodeError::BalanceOverflow),
-        "got {err:?}"
-    );
-    assert_eq!(
-        pg_balance_of(&db, 10).await,
-        relay_shared::money::MAX_BALANCE,
-        "balance unchanged"
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_void_and_delete_never_touch_a_used_code() {
-    let Some(db) = repo("redeem_void").await else {
-        return;
-    };
-    pg_seed_user(&db, 10).await;
-    let unused_id = pg_seed_code(&db, "JJJJ9999KKKK0000", "1", None).await;
-    let used_id = pg_seed_code(&db, "MMMM2222NNNN3333", "1", None).await;
-    db.redeem_code("MMMM2222NNNN3333", 10, "2026-01-01 00:00:00")
-        .await
-        .unwrap();
-
-    assert_eq!(db.void_redeem_code(unused_id).await.unwrap(), 1);
-    assert_eq!(
-        db.void_redeem_code(used_id).await.unwrap(),
-        0,
-        "a used code must not be voidable"
-    );
-    let err = db
-        .redeem_code("JJJJ9999KKKK0000", 10, "2026-01-01 00:00:00")
-        .await
-        .expect_err("voided code must be refused");
-    assert!(matches!(err, RedeemCodeError::NotRedeemable), "got {err:?}");
-
-    assert_eq!(
-        db.delete_unused_redeem_codes(&[unused_id, used_id])
-            .await
-            .unwrap(),
-        1,
-        "only the non-used row is deletable"
-    );
-    let survivor: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM redeem_codes WHERE status = 'used'")
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    assert_eq!(survivor, 1, "the redemption record survives");
-    cleanup(&db).await;
-}
-
-/// PG's ON DELETE SET NULL must behave like SQLite's: the account goes, the
-/// money-in record stays.
-#[tokio::test]
-async fn pg_deleting_the_redeemer_keeps_the_code_record() {
-    let Some(db) = repo("redeem_del_user").await else {
-        return;
-    };
-    pg_seed_user(&db, 15).await;
-    pg_seed_code(&db, "PPPP4444QQQQ5555", "9.99", None).await;
-    db.redeem_code("PPPP4444QQQQ5555", 15, "2026-01-01 00:00:00")
-        .await
-        .unwrap();
-
-    sqlx::query("DELETE FROM users WHERE id = 15")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-
-    let (status, used_by, amount): (String, Option<i64>, String) = sqlx::query_as(
-        "SELECT status, used_by, amount FROM redeem_codes WHERE code = 'PPPP4444QQQQ5555'",
-    )
-    .fetch_one(&db.pool)
-    .await
-    .unwrap();
-    assert_eq!(status, "used");
-    assert_eq!(used_by, None, "FK nulls the reference, not the row");
-    assert_eq!(amount, "9.99");
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_list_and_count_filter_by_status() {
-    let Some(db) = repo("redeem_list").await else {
-        return;
-    };
-    pg_seed_user(&db, 10).await;
-    pg_seed_code(&db, "AAAA0000AAAA0001", "1", None).await;
-    pg_seed_code(&db, "AAAA0000AAAA0002", "1", None).await;
-    db.redeem_code("AAAA0000AAAA0002", 10, "2026-01-01 00:00:00")
-        .await
-        .unwrap();
-
-    let all = RedeemCodeFilter {
-        limit: 50,
-        ..Default::default()
-    };
-    assert_eq!(db.count_redeem_codes(&all).await.unwrap(), 2);
-
-    let unused = RedeemCodeFilter {
-        status: Some("unused".into()),
-        limit: 50,
-        ..Default::default()
-    };
-    let rows = db.list_redeem_codes(&unused).await.unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].code, "AAAA0000AAAA0001");
-    assert_eq!(db.count_redeem_codes(&unused).await.unwrap(), 1);
-    cleanup(&db).await;
-}
-
 // ── v1.2.0: traffic history (PG twins) ──
 //
 // The write path differs on both backends (SQLite ON CONFLICT excluded.x vs
@@ -4918,7 +3280,7 @@ async fn pg_seed_history_fixture(
     rule_id: i64,
     rate: f64,
 ) -> i64 {
-    db.insert_user(username, "h", 1).await.unwrap();
+    db.insert_user(username, "h").await.unwrap();
     let uid = db.find_by_username(username).await.unwrap().unwrap().id;
     sqlx::query(
         "INSERT INTO device_groups (id, name, group_type, token, uid, rate) \
@@ -5459,7 +3821,7 @@ async fn pg_audit_actor_name_survives_deletion_of_the_actor() {
     let Some(db) = repo("audit_snapshot").await else {
         return;
     };
-    db.insert_user("tempadmin", "hash", 1).await.unwrap();
+    db.insert_user("tempadmin", "hash").await.unwrap();
     let actor_id = db.find_by_username("tempadmin").await.unwrap().unwrap().id;
     db.record_audit(&pg_audit(
         Some(actor_id),
@@ -5502,269 +3864,6 @@ async fn pg_audit_prune_keeps_the_cutoff_row() {
     assert!(rows.iter().all(|e| e.ts.as_str() >= "2026-07-10 10:00:00"));
 }
 
-// ── v1.2.4: per-user redeem history ──
-
-/// The account page is reachable by every user, so this query must be scoped by
-/// construction. If it ever returned another account's top-ups, one user could
-/// read another's payment history from their own page.
-#[tokio::test]
-async fn pg_redeem_history_is_scoped_to_the_asking_user() {
-    let Some(db) = repo("redeem_hist_scope").await else {
-        return;
-    };
-    db.insert_user("alice", "h", 1).await.unwrap();
-    db.insert_user("bob", "h", 1).await.unwrap();
-    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
-    let bob = db.find_by_username("bob").await.unwrap().unwrap().id;
-
-    pg_seed_code(&db, "AAAAAAAAAAAAAAAA", "10.00", None).await;
-    pg_seed_code(&db, "BBBBBBBBBBBBBBBB", "20.00", None).await;
-    db.redeem_code("AAAAAAAAAAAAAAAA", alice, "2026-07-28 10:00:00")
-        .await
-        .unwrap();
-    db.redeem_code("BBBBBBBBBBBBBBBB", bob, "2026-07-28 10:00:01")
-        .await
-        .unwrap();
-
-    let mine = db.list_redeem_codes_by_user(alice).await.unwrap();
-    assert_eq!(mine.len(), 1, "alice must see exactly her own top-up");
-    assert_eq!(mine[0].code, "AAAAAAAAAAAAAAAA");
-    assert_eq!(mine[0].amount, "10.00");
-}
-
-/// Unused and voided codes are not top-ups and must not appear — the history is
-/// a record of money that actually moved.
-#[tokio::test]
-async fn pg_redeem_history_lists_only_used_codes() {
-    let Some(db) = repo("redeem_hist_used").await else {
-        return;
-    };
-    db.insert_user("alice", "h", 1).await.unwrap();
-    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
-
-    pg_seed_code(&db, "CCCCCCCCCCCCCCCC", "5.00", None).await;
-    let unused = pg_seed_code(&db, "DDDDDDDDDDDDDDDD", "9.00", None).await;
-    db.redeem_code("CCCCCCCCCCCCCCCC", alice, "2026-07-28 10:00:00")
-        .await
-        .unwrap();
-    db.void_redeem_code(unused).await.unwrap();
-
-    let mine = db.list_redeem_codes_by_user(alice).await.unwrap();
-    assert_eq!(mine.len(), 1);
-    assert_eq!(mine[0].status, "used");
-}
-
-// ── v1.2.4: announcements ──
-
-fn ann(content: &str, published: &str, pinned: bool, expires: Option<&str>) -> NewAnnouncement {
-    NewAnnouncement {
-        title: format!("t-{content}"),
-        content: content.to_string(),
-        kind: "info".into(),
-        pinned,
-        published_at: published.to_string(),
-        expires_at: expires.map(str::to_string),
-        author_id: Some(1),
-        author_name: "admin".into(),
-    }
-}
-
-/// The banner shows the newest live notice.
-#[tokio::test]
-async fn pg_active_announcement_picks_the_newest() {
-    let Some(db) = repo("ann_newest").await else {
-        return;
-    };
-    db.create_announcement(&ann("old", "2026-07-01 10:00:00", false, None))
-        .await
-        .unwrap();
-    db.create_announcement(&ann("new", "2026-07-20 10:00:00", false, None))
-        .await
-        .unwrap();
-
-    let a = db
-        .active_announcement("2026-07-28 10:00:00")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(a.content, "new");
-}
-
-/// Pinned wins over newer. That is the entire point of the flag — otherwise
-/// posting anything else silently buries the notice being kept up.
-#[tokio::test]
-async fn pg_pinned_announcement_outranks_a_newer_one() {
-    let Some(db) = repo("ann_pinned").await else {
-        return;
-    };
-    db.create_announcement(&ann("pinned", "2026-07-01 10:00:00", true, None))
-        .await
-        .unwrap();
-    db.create_announcement(&ann("newer", "2026-07-20 10:00:00", false, None))
-        .await
-        .unwrap();
-
-    let a = db
-        .active_announcement("2026-07-28 10:00:00")
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(a.content, "pinned");
-}
-
-/// An expired notice leaves the banner but stays in the archive — the whole
-/// reason expiry exists is "tonight's maintenance" disappearing on its own.
-#[tokio::test]
-async fn pg_expired_announcement_leaves_the_banner_but_stays_in_history() {
-    let Some(db) = repo("ann_expired").await else {
-        return;
-    };
-    db.create_announcement(&ann(
-        "gone",
-        "2026-07-01 10:00:00",
-        false,
-        Some("2026-07-02 00:00:00"),
-    ))
-    .await
-    .unwrap();
-
-    let now = "2026-07-28 10:00:00";
-    assert!(
-        db.active_announcement(now).await.unwrap().is_none(),
-        "expired must not show"
-    );
-
-    let history = db.list_announcements(true, now, 50, 0).await.unwrap();
-    assert_eq!(history.len(), 1, "history keeps it");
-    assert_eq!(db.count_announcements(true, now).await.unwrap(), 1);
-    // The live-only view agrees with the banner.
-    assert_eq!(db.count_announcements(false, now).await.unwrap(), 0);
-}
-
-/// The expiry comparison is strict: a notice expiring exactly now is over.
-#[tokio::test]
-async fn pg_expiry_boundary_is_exclusive() {
-    let Some(db) = repo("ann_boundary").await else {
-        return;
-    };
-    let t = "2026-07-28 10:00:00";
-    db.create_announcement(&ann("boundary", "2026-07-01 10:00:00", false, Some(t)))
-        .await
-        .unwrap();
-
-    assert!(
-        db.active_announcement(t).await.unwrap().is_none(),
-        "at the instant it expires it is gone"
-    );
-    assert!(db
-        .active_announcement("2026-07-28 09:59:59")
-        .await
-        .unwrap()
-        .is_some());
-}
-
-/// Editing must not re-date a notice or reassign its author — a typo fix would
-/// otherwise jump the notice back to the top of the archive.
-#[tokio::test]
-async fn pg_update_keeps_published_at_and_author() {
-    let Some(db) = repo("ann_update").await else {
-        return;
-    };
-    let id = db
-        .create_announcement(&ann("v1", "2026-07-01 10:00:00", false, None))
-        .await
-        .unwrap();
-
-    let mut edit = ann("v2", "2099-01-01 00:00:00", true, None);
-    edit.author_name = "someone else".into();
-    edit.author_id = Some(999);
-    assert_eq!(db.update_announcement(id, &edit).await.unwrap(), 1);
-
-    let a = db.find_announcement(id).await.unwrap().unwrap();
-    assert_eq!(a.content, "v2", "content is updated");
-    assert!(a.pinned, "pinned is updated");
-    assert_eq!(
-        a.published_at, "2026-07-01 10:00:00",
-        "publish date is NOT rewritten"
-    );
-    assert_eq!(a.author_name, "admin", "author is NOT reassigned");
-}
-
-/// Updating or deleting an id that does not exist reports 0 rather than
-/// pretending to succeed.
-#[tokio::test]
-async fn pg_update_and_delete_report_a_missing_row() {
-    let Some(db) = repo("ann_missing").await else {
-        return;
-    };
-    assert_eq!(
-        db.update_announcement(999, &ann("x", "2026-07-01 10:00:00", false, None))
-            .await
-            .unwrap(),
-        0
-    );
-    assert_eq!(db.delete_announcement(999).await.unwrap(), 0);
-}
-
-// ── v1.2.4: admin-wide order list ──
-
-/// The admin list spans every account, unlike list_orders_by_user. Getting this
-/// wrong in the other direction — scoping it to the caller — would make the
-/// operator's view silently show only their own purchases.
-#[tokio::test]
-async fn pg_admin_order_list_spans_all_users() {
-    let Some(db) = repo("ord_all").await else {
-        return;
-    };
-    db.insert_user("alice", "h", 1).await.unwrap();
-    db.insert_user("bob", "h", 1).await.unwrap();
-    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
-    let bob = db.find_by_username("bob").await.unwrap().unwrap().id;
-
-    db.insert_order(alice, Some(1), "basic", "10.00")
-        .await
-        .unwrap();
-    db.insert_order(bob, Some(1), "pro", "50.00").await.unwrap();
-
-    assert_eq!(db.count_all_orders().await.unwrap(), 2);
-    let all = db.list_all_orders(50, 0).await.unwrap();
-    assert_eq!(all.len(), 2);
-    let mut buyers: Vec<i64> = all.iter().map(|o| o.user_id).collect();
-    buyers.sort_unstable();
-    assert_eq!(buyers, vec![alice, bob]);
-
-    // The per-user list still sees only its own — the two must not converge.
-    assert_eq!(db.list_orders_by_user(alice).await.unwrap().len(), 1);
-}
-
-/// Pagination must partition the rows, not repeat or drop any. Orders routinely
-/// share a created_at second, which is why the ordering falls back to the id.
-#[tokio::test]
-async fn pg_admin_order_list_pages_without_overlap() {
-    let Some(db) = repo("ord_page").await else {
-        return;
-    };
-    db.insert_user("alice", "h", 1).await.unwrap();
-    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
-    for name in ["a", "b", "c"] {
-        db.insert_order(alice, Some(1), name, "1.00").await.unwrap();
-    }
-
-    let page1 = db.list_all_orders(2, 0).await.unwrap();
-    let page2 = db.list_all_orders(2, 2).await.unwrap();
-    assert_eq!(page1.len(), 2);
-    assert_eq!(page2.len(), 1);
-
-    let mut ids: Vec<i64> = page1.iter().chain(page2.iter()).map(|o| o.id).collect();
-    ids.sort_unstable();
-    ids.dedup();
-    assert_eq!(
-        ids.len(),
-        3,
-        "the two pages must cover all three rows exactly once"
-    );
-}
-
 /// v1.2.12: an authorization change applies the flag, the explicit groups and
 /// the pause together (PG). Revoking group 70 pauses its rule, keeps 71's.
 #[tokio::test]
@@ -5772,7 +3871,8 @@ async fn pg_update_user_authorization_revokes_and_pauses_together() {
     let Some(db) = repo("authz_update").await else {
         return;
     };
-    let (alice, _) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
+    db.insert_user("alice", "h").await.unwrap();
+    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     seed_device_group(&db, 70, alice).await;
     seed_device_group(&db, 71, alice).await;
     db.set_user_device_groups(alice, &[70, 71]).await.unwrap();
@@ -5813,7 +3913,8 @@ async fn pg_update_user_authorization_rolls_back_when_a_step_fails() {
     let Some(db) = repo("authz_rollback").await else {
         return;
     };
-    let (alice, _) = seed_buyer_and_plan(&db, "100.00", 1000, "5.00", 0, false).await;
+    db.insert_user("alice", "h").await.unwrap();
+    let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     seed_device_group(&db, 70, alice).await;
     sqlx::query("UPDATE users SET all_device_groups = TRUE WHERE id = $1")
         .bind(alice)
@@ -6273,7 +4374,7 @@ async fn pg_count_rules_by_group_counts_inbound_and_outbound_use() {
 /// alice, inbound groups 50 and 60, her rules 100 and 101 on group 50 and 200
 /// on group 60. Returns alice's id.
 async fn pg_seed_batch_fixture(db: &PgRepository) -> i64 {
-    db.insert_user("alice", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     for gid in [50_i64, 60] {
         sqlx::query(
@@ -6615,10 +4716,6 @@ async fn pg_reorder_groups_sets_the_order_every_listing_follows() {
         .map(|g| g.id)
         .collect();
     assert_eq!(shared, vec![3, 1, 4, 2]);
-    assert_eq!(
-        db.list_all_inbound_group_ids().await.unwrap(),
-        vec![3, 1, 4, 2]
-    );
     db.set_user_device_groups(2, &[1, 2, 3]).await.unwrap();
     assert_eq!(db.list_user_device_groups(2).await.unwrap(), vec![3, 1, 2]);
     assert_eq!(
@@ -8126,8 +6223,8 @@ async fn pg_deleting_a_user_removes_the_latency_data_of_their_groups() {
     let Some(db) = repo("lat_user_delete").await else {
         return;
     };
-    db.insert_user("alice", "h", 1).await.unwrap();
-    db.insert_user("bob", "h", 1).await.unwrap();
+    db.insert_user("alice", "h").await.unwrap();
+    db.insert_user("bob", "h").await.unwrap();
     let alice = db.find_by_username("alice").await.unwrap().unwrap().id;
     let bob = db.find_by_username("bob").await.unwrap().unwrap().id;
     for (g, uid) in [(1_i64, alice), (2, bob), (3, 1)] {
@@ -8184,154 +6281,6 @@ async fn pg_deleting_a_user_removes_the_latency_data_of_their_groups() {
         .await
         .unwrap();
     assert_eq!(left.len(), 1, "the admin's history is untouched");
-}
-
-// ── v1.2.21: free plans can be self-claimed once per user ──
-
-/// Call buy_plan_self_service for plan `pid` with fixed plan attributes.
-async fn pg_self_buy(
-    db: &PgRepository,
-    user: i64,
-    pid: i64,
-    price_cents: i64,
-) -> Result<(), BuyPlanError> {
-    db.buy_plan_self_service(
-        user,
-        pid,
-        "p1",
-        price_cents,
-        1_000,
-        10,
-        0,
-        false,
-        false,
-        &[],
-        &[],
-    )
-    .await
-}
-
-async fn pg_user_snapshot(db: &PgRepository, user: i64) -> (String, i64, usize) {
-    let (balance, traffic_limit): (String, i64) =
-        sqlx::query_as("SELECT balance, traffic_limit FROM users WHERE id = $1")
-            .bind(user)
-            .fetch_one(&db.pool)
-            .await
-            .unwrap();
-    let orders = db.list_orders_by_user(user).await.unwrap().len();
-    (balance, traffic_limit, orders)
-}
-
-#[tokio::test]
-async fn pg_buy_plan_free_plan_can_be_self_claimed_only_once() {
-    let Some(db) = repo("free_once").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "7.00", 1_000, "0.00", 0, false).await;
-
-    pg_self_buy(&db, alice, pid, 0).await.unwrap();
-    let after_first = pg_user_snapshot(&db, alice).await;
-    assert_eq!(after_first, ("7".to_string(), 1_000, 1));
-
-    let err = pg_self_buy(&db, alice, pid, 0).await.unwrap_err();
-    assert!(matches!(err, BuyPlanError::FreePlanAlreadyClaimed));
-    assert_eq!(
-        pg_user_snapshot(&db, alice).await,
-        after_first,
-        "a refused claim must not change balance, traffic or orders"
-    );
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_paid_plan_can_be_self_bought_repeatedly() {
-    let Some(db) = repo("free_paid").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "100.00", 1_000, "10.00", 0, false).await;
-
-    pg_self_buy(&db, alice, pid, 1000).await.unwrap();
-    pg_self_buy(&db, alice, pid, 1000).await.unwrap();
-    let (balance, traffic_limit, orders) = pg_user_snapshot(&db, alice).await;
-    assert_eq!(balance, "80");
-    assert_eq!(traffic_limit, 2_000, "renewal stacks traffic");
-    assert_eq!(orders, 2);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_registration_default_plan_does_not_count_as_a_claim() {
-    let Some(db) = repo("free_reg").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "0.00", 1_000, "0.00", 0, false).await;
-    // Registration grants the default plan by setting users.plan_id + quota
-    // directly, without writing an order.
-    sqlx::query("UPDATE users SET plan_id = $1, traffic_limit = 1000 WHERE id = $2")
-        .bind(pid)
-        .bind(alice)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(pg_user_snapshot(&db, alice).await.2, 0);
-
-    pg_self_buy(&db, alice, pid, 0).await.unwrap();
-    assert_eq!(pg_user_snapshot(&db, alice).await.2, 1);
-    let err = pg_self_buy(&db, alice, pid, 0).await.unwrap_err();
-    assert!(matches!(err, BuyPlanError::FreePlanAlreadyClaimed));
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_free_claim_counts_earlier_paid_order_of_same_plan() {
-    let Some(db) = repo("free_prior").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "50.00", 1_000, "5.00", 0, false).await;
-    // Bought while it cost money; the plan later became free.
-    pg_self_buy(&db, alice, pid, 500).await.unwrap();
-    let before = pg_user_snapshot(&db, alice).await;
-
-    let err = pg_self_buy(&db, alice, pid, 0).await.unwrap_err();
-    assert!(matches!(err, BuyPlanError::FreePlanAlreadyClaimed));
-    assert_eq!(pg_user_snapshot(&db, alice).await, before);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_admin_assignment_is_not_limited_for_free_plans() {
-    let Some(db) = repo("free_admin").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "0.00", 1_000, "0.00", 0, false).await;
-
-    for _ in 0..2 {
-        db.buy_plan(alice, pid, "p1", 0, 1_000, 10, 0, false, false, &[], &[])
-            .await
-            .unwrap();
-    }
-    assert_eq!(pg_user_snapshot(&db, alice).await.2, 2);
-    cleanup(&db).await;
-}
-
-#[tokio::test]
-async fn pg_buy_plan_concurrent_free_claims_only_one_succeeds() {
-    let Some(db) = repo("free_race").await else {
-        return;
-    };
-    let (alice, pid) = seed_buyer_and_plan(&db, "0.00", 1_000, "0.00", 0, false).await;
-
-    let (a, b) = tokio::join!(
-        pg_self_buy(&db, alice, pid, 0),
-        pg_self_buy(&db, alice, pid, 0)
-    );
-    let oks = [&a, &b].iter().filter(|r| r.is_ok()).count();
-    assert_eq!(oks, 1, "exactly one concurrent free claim may win");
-    assert!([&a, &b]
-        .iter()
-        .any(|r| matches!(r, Err(BuyPlanError::FreePlanAlreadyClaimed))));
-    assert_eq!(pg_user_snapshot(&db, alice).await.2, 1);
-    cleanup(&db).await;
 }
 
 #[tokio::test]

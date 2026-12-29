@@ -4,8 +4,8 @@
 //! file and exits. The panel cannot do that. It runs in a container, and a
 //! container cannot replace its own image; the only way to do it from inside is
 //! mounting the Docker socket, which hands the panel root on the host. The panel
-//! is a public web app with self-registration — if it is ever breached, that
-//! would turn a breach of the panel into a breach of the server.
+//! is reachable over the network — if it is ever breached, that would turn a
+//! breach of the panel into a breach of the server.
 //!
 //! So the panel only ASKS. It drops a request file into a directory shared with
 //! the host (`./run` on the host, `/app/run` here), and a systemd path unit

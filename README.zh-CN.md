@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  基于 Rust 与 React 构建，通过 Web UI 统一管理 TCP/UDP 转发规则、设备分组、流量配额、套餐计费与实时节点状态。<br/>
+  基于 Rust 与 React 构建，通过 Web UI 统一管理 TCP/UDP 转发规则、设备分组与实时节点状态。<br/>
   <strong>Panel ~7 MB + Node ~4 MB</strong> · Docker Compose · SQLite / PostgreSQL · amd64 &amp; arm64
 </p>
 
@@ -32,17 +32,16 @@
 - **多目标 TCP/UDP 转发** — 支持故障转移与轮询负载均衡、目标熔断自动恢复，以及跟随 DDNS 变更的域名目标。
 - **PROXY protocol 与多跳级联** — 可将真实客户端 IP 透传给后端目标，支持节点套节点场景。
 - **限速与连接控制** — 支持按规则配置上下行限速、并发连接数上限，节点侧统一文件描述符预算；支持一键诊断与单条 / 批量 / 定时重启（断开旧连接并重建监听）。
-- **回环访问防护** — 节点侧按 DNS 解析后的真实地址拦截普通用户规则访问本机回环和链路本地地址。
+- **回环访问防护** — 节点侧按 DNS 解析后的真实地址拦截规则访问本机回环和链路本地地址。
 
 ### 节点状态与网络监控
-- **实时节点监控** — 查看 CPU（含型号）、内存、磁盘、实时上下行速率、节点转发连接数（管理员还可查看 Linux 主机 TCP/UDP 连接数）、地区识别，以及掉线 Telegram / 邮件告警。
+- **实时节点监控** — 查看 CPU（含型号）、内存、磁盘、实时上下行速率、节点转发连接数（管理员还可查看 Linux 主机 TCP/UDP 连接数）、地区识别，以及掉线 Telegram 告警。
 - **免 SSH 一键升级节点** — 在面板中直接升级 systemd 节点，重启前优雅收尾现有连接（最长等待 5 秒）。
 - **网络监控（延迟矩阵）** — 按设备分组定时探测三网 TCP / ICMP 延迟、丢包与慢握手；提供健康度概览、综合排名对比矩阵、单节点趋势聚焦与近况色块条。
 
-### 用户、计费与流量分析
-- **套餐与计费体系** — 支持用户自助购买套餐与卡密充值余额，按「`(上行 + 下行) × 线路倍率`」扣减额度；每人持有一个当前套餐，续费叠加、换套餐整体替换。
-- **流量可视化** — 按规则与用户精准计量，近 1 / 7 / 30 天趋势图按线路分色堆叠，清晰定位流量消耗来源。
-- **设备分组与用户管理** — 管理员可管理任意用户的规则、套餐、密码或封禁状态；设备分组可隐藏，卸载或更换节点不影响已有规则。
+### 流量分析与设备分组
+- **流量可视化** — 按规则与线路计量，近 1 / 7 / 30 天趋势图按线路分色堆叠，清晰定位流量消耗来源。
+- **设备分组** — 统一管理入口与出口分组、线路倍率和可用节点；设备分组可隐藏，卸载或更换节点不影响已有规则。
 
 ### 轻量、易部署与安全
 - **极简资源占用** — Rust（Axum + Tokio + sqlx）后端与静态节点二进制，支持 `linux/amd64`（兼容无 AVX2 的老款 CPU）与 `linux/arm64`。
@@ -66,20 +65,10 @@
     <td><a href="docs/screenshots/zh/nodes.png"><img src="docs/screenshots/zh/nodes.png" alt="节点状态" /></a></td>
   </tr>
   <tr>
-    <th width="50%">转发规则</th>
-    <th width="50%">用户管理</th>
+    <th colspan="2">转发规则</th>
   </tr>
   <tr>
-    <td><a href="docs/screenshots/zh/rules.png"><img src="docs/screenshots/zh/rules.png" alt="转发规则" /></a></td>
-    <td><a href="docs/screenshots/zh/users.png"><img src="docs/screenshots/zh/users.png" alt="用户管理" /></a></td>
-  </tr>
-  <tr>
-    <th width="50%">套餐商店</th>
-    <th width="50%">套餐管理</th>
-  </tr>
-  <tr>
-    <td><a href="docs/screenshots/zh/shop.png"><img src="docs/screenshots/zh/shop.png" alt="套餐商店" /></a></td>
-    <td><a href="docs/screenshots/zh/plans.png"><img src="docs/screenshots/zh/plans.png" alt="套餐管理" /></a></td>
+    <td colspan="2" align="center"><a href="docs/screenshots/zh/rules.png"><img src="docs/screenshots/zh/rules.png" alt="转发规则" /></a></td>
   </tr>
   <tr>
     <th colspan="2">网络监控</th>
@@ -89,7 +78,7 @@
   </tr>
 </table>
 
-<sub>截图中的线路、用户和地址均为演示用虚构数据。点击图片可查看大图。</sub>
+<sub>截图中的线路和地址均为演示用虚构数据。点击图片可查看大图。</sub>
 
 ---
 

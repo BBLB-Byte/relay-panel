@@ -1,12 +1,12 @@
 import { Card, Col, Row, Table, Tag, Typography, Alert, Modal, Button, Space, Tooltip } from 'antd';
 import {
-  ClusterOutlined, ApiOutlined, UserOutlined, DashboardOutlined, ReloadOutlined,
+  ClusterOutlined, ApiOutlined, DashboardOutlined, ReloadOutlined,
   ArrowUpOutlined, ArrowDownOutlined,
 } from '@ant-design/icons';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
-import type { ApiEnvelope, User, ForwardRule, DeviceGroup, NodeStatus } from '../api/types';
+import type { ApiEnvelope, ForwardRule, DeviceGroup, NodeStatus } from '../api/types';
 import { useI18n } from '../i18n/context';
 import { aggregateNodesByGroup } from '../components/nodes/aggregate';
 import { connectionsTooltip } from '../components/nodes/shared';
@@ -48,7 +48,7 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const tableScroll = useTableScroll();
-  const [stats, setStats] = useState({ users: 0, rules: 0, groups: 0 });
+  const [stats, setStats] = useState({ rules: 0, groups: 0 });
   // v1.2.0: kept whole (not just the count) for the traffic chart's drill-down.
   const [ruleList, setRuleList] = useState<ForwardRule[]>([]);
   const [nodes, setNodes] = useState<NodeStatus[]>([]);
@@ -65,22 +65,20 @@ export default function Dashboard() {
 
   const load = async () => {
     try {
-      const [users, rules, groups] = await Promise.all([
-        api.get<unknown, ApiEnvelope<User[]>>('/admin/users'),
+      const [rules, groups] = await Promise.all([
         api.get<unknown, ApiEnvelope<ForwardRule[]>>('/rules'),
         api.get<unknown, ApiEnvelope<DeviceGroup[]>>('/groups'),
       ]);
       // These reads report a database failure as `code: 500` with `data: null`
-      // inside a 200 response. Counting a null payload would put "0 users,
-      // 0 rules, 0 groups" on the dashboard — the most alarming possible way
-      // to render an outage, and wrong. Keep the last known numbers and say
-      // that the refresh failed instead.
-      if (users.code !== 0 || rules.code !== 0 || groups.code !== 0) {
+      // inside a 200 response. Counting a null payload would put "0 rules,
+      // 0 groups" on the dashboard — the most alarming possible way to render
+      // an outage, and wrong. Keep the last known numbers and say that the
+      // refresh failed instead.
+      if (rules.code !== 0 || groups.code !== 0) {
         setLoadFailed(true);
       } else {
         setLoadFailed(false);
         setStats({
-          users: users.data?.length || 0,
           rules: rules.data?.length || 0,
           groups: groups.data?.length || 0,
         });
@@ -401,20 +399,7 @@ export default function Dashboard() {
         </div>
       )}
       <Row gutter={isMobile ? [8, 8] : [16, 16]} style={{ marginBottom: 20 }}>
-        <Col xs={24} sm={8}>
-          <Card className="rp-kpi-card" styles={{ body: { padding: '20px 22px' } }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontSize: 13, color: 'var(--rp-text-secondary)', marginBottom: 6 }}>{t('users')}</div>
-                <div className="rp-mono" style={{ fontSize: 30, fontWeight: 600, color: 'var(--rp-text)', lineHeight: 1.15 }}>{stats.users}</div>
-              </div>
-              <span className="rp-icon-tile" style={{ background: '#f6f5fd', color: '#6c5dd8' }}>
-                <UserOutlined />
-              </span>
-            </div>
-          </Card>
-        </Col>
-        <Col xs={24} sm={8}>
+        <Col xs={24} sm={12}>
           <Card className="rp-kpi-card" styles={{ body: { padding: '20px 22px' } }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
@@ -427,7 +412,7 @@ export default function Dashboard() {
             </div>
           </Card>
         </Col>
-        <Col xs={24} sm={8}>
+        <Col xs={24} sm={12}>
           <Card className="rp-kpi-card" styles={{ body: { padding: '20px 22px' } }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>

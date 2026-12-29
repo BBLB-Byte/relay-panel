@@ -342,7 +342,7 @@ async fn announce_offline(
     } else {
         "offline"
     };
-    let report = notify::send_all(cfg, "RelayPanel 节点离线告警", &text).await;
+    let report = notify::send_all(cfg, &text).await;
     notify::record_report(state.db.as_ref(), event, Some(node_key), &report).await;
     log_report(node_key, event, &report);
 }
@@ -362,7 +362,7 @@ async fn announce_recovery(
         "🟢 节点已恢复\n\n{}\n已重新上报状态。",
         describe(node_key, status_json, label)
     );
-    let report = notify::send_all(cfg, "RelayPanel 节点恢复", &text).await;
+    let report = notify::send_all(cfg, &text).await;
     notify::record_report(state.db.as_ref(), "recovery", Some(node_key), &report).await;
     log_report(node_key, "recovery", &report);
 }
@@ -383,7 +383,7 @@ async fn announce_version_outdated(
         describe(node_key, status_json, label),
         latest_version,
     );
-    let report = notify::send_all(cfg, "RelayPanel 节点版本过旧", &text).await;
+    let report = notify::send_all(cfg, &text).await;
     notify::record_report(
         state.db.as_ref(),
         "version_outdated",
@@ -395,15 +395,12 @@ async fn announce_version_outdated(
 }
 
 /// A failed notification is logged, never propagated: the alert loop must keep
-/// running whether or not Telegram/SMTP is reachable.
+/// running whether or not Telegram is reachable.
 fn log_report(node_key: &str, kind: &str, report: &notify::SendReport) {
     if let Some(Err(e)) = &report.telegram {
         tracing::error!("node-watch: {} {} telegram failed: {}", node_key, kind, e);
     }
-    if let Some(Err(e)) = &report.email {
-        tracing::error!("node-watch: {} {} email failed: {}", node_key, kind, e);
-    }
-    if matches!(report.telegram, Some(Ok(()))) || matches!(report.email, Some(Ok(()))) {
+    if matches!(report.telegram, Some(Ok(()))) {
         tracing::info!("node-watch: {} {} alert sent", node_key, kind);
     }
 }

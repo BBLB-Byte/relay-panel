@@ -203,8 +203,8 @@ html, body, #root {
 }
 
 /* Standalone tables (not already inside an ant-card or collapse): give them an
-   elevated card shell automatically so pages like Rules / Users / Plans /
-   RedeemCodes look crisp instead of floating on grey with unrounded corners. */
+   elevated card shell automatically so standalone tables look crisp instead
+   of floating on grey with unrounded corners. */
 .rp-main-inner > .ant-table-wrapper {
   background: var(--rp-card-bg);
   border: 1px solid var(--rp-border);
@@ -590,9 +590,9 @@ html, body, #root {
     font-size: 22px;
   }
 
-  /* A card's title and its header controls (range switches, a rule picker, a
-     plan's description) share one row; on a phone the controls squeezed the
-     title down to an ellipsis. Let the controls wrap under the title instead.
+  /* A card's title and its header controls (range switches, rule pickers) share
+     one row; on a phone the controls squeezed the title down to an ellipsis.
+     Let the controls wrap under the title instead.
      Scoped under the content area so the selectors outrank antd's own
      (`.ant-card .ant-card-head .ant-card-head-title`), which load later. */
   .ant-layout-content .ant-card .ant-card-head {
@@ -1378,7 +1378,6 @@ html, body, #root {
   html:focus-within {
     scroll-behavior: auto;
   }
-  .rp-plan-card.ant-card,
   .rp-kpi-card.ant-card,
   .rp-user-pill,
   .rp-lat-target,
@@ -1802,43 +1801,6 @@ html, body, #root {
 }
 .rp-node-collapse .ant-table-wrapper .ant-table {
   border-radius: 0;
-}
-
-/* Pricing cards in Shop */
-.rp-plan-card.ant-card {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--rp-radius-lg);
-  border: 1px solid var(--rp-border);
-  box-shadow: var(--rp-shadow-sm);
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-}
-.rp-plan-card.ant-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--rp-shadow);
-  border-color: #cbd5e1;
-}
-.rp-plan-card.is-featured.ant-card {
-  border-color: var(--rp-primary-border);
-  box-shadow: 0 4px 20px rgba(79, 70, 229, 0.08), inset 0 2px 0 var(--rp-primary);
-}
-.rp-plan-card > .ant-card-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  padding: 22px 22px 20px;
-}
-.rp-plan-feature {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--rp-text-secondary);
-  line-height: 1.65;
-}
-.rp-plan-feature + .rp-plan-feature {
-  margin-top: 6px;
 }
 
 /* Contextual batch-selection bar for Rules */

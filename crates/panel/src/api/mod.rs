@@ -5,7 +5,6 @@ use axum::Router;
 use std::sync::Arc;
 
 pub mod admin;
-pub mod announcements;
 pub mod audit;
 pub mod auth;
 pub mod auth_throttle;
@@ -16,7 +15,6 @@ pub mod middleware;
 pub mod node;
 pub mod notify;
 pub mod panel_update;
-pub mod redeem;
 pub mod restart;
 pub mod security_headers;
 pub mod site;
@@ -45,88 +43,22 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         // Auth
         .route("/auth/login", axum::routing::post(auth::login))
-        .route("/auth/register", axum::routing::post(auth::register))
-        // v0.4.10 PR3: public (unauthenticated) registration-status probe.
-        .route(
-            "/auth/registration-status",
-            axum::routing::get(auth::registration_status),
-        )
-        // v1.2.4: site announcements. Reading requires sign-in (the archive is
-        // for this operator's users, and the banner was deliberately kept off
-        // the login page); writing is admin-only.
-        .route(
-            "/user/announcements",
-            axum::routing::get(announcements::list_for_user),
-        )
-        .route(
-            "/user/announcements/active",
-            axum::routing::get(announcements::active_for_user),
-        )
-        .route(
-            "/user/announcements/latest-id",
-            axum::routing::get(announcements::latest_id),
-        )
-        .route(
-            "/admin/announcements",
-            axum::routing::get(announcements::list_for_admin).post(announcements::create),
-        )
-        .route(
-            "/admin/announcements/{id}",
-            axum::routing::put(announcements::update).delete(announcements::delete),
-        )
-        // v1.2.4: public site branding. Unauthenticated because the login page
-        // renders the operator's name before anyone has a token. Carries ONLY
-        // name + subtitle — the announcement and support contact are behind
-        // /user/site-notice.
+        // Public auth metadata used by the login page (default-password warning).
+        .route("/auth/status", axum::routing::get(auth::status))
+        // Public site branding. Unauthenticated because the login page renders
+        // the operator's name before anyone has a token. Carries only name +
+        // subtitle; support contact is behind /user/site-notice.
         .route("/site", axum::routing::get(site::get_public_site))
         // v1.2.4: the signed-in half of the site config.
         .route(
             "/user/site-notice",
             axum::routing::get(site::get_site_notice),
         )
-        // Any authenticated user can change their own password
+        // Any authenticated user can manage their own credentials.
+        .route("/user/username", axum::routing::put(admin::change_username))
         .route("/user/password", axum::routing::put(admin::change_password))
-        // Any authenticated user can read their own account info (no password)
+        // Any authenticated user can read their own account info (no password).
         .route("/user/me", axum::routing::get(admin::get_me))
-        // v1.0.8: self-service plan purchase + order history.
-        .route("/user/buy-plan", axum::routing::post(admin::buy_plan))
-        .route("/user/orders", axum::routing::get(admin::list_my_orders))
-        // v1.2.4: every user's orders, for the plan-management page. Admin-only
-        // and paginated — this table only grows.
-        .route("/admin/orders", axum::routing::get(admin::list_all_orders))
-        // v1.2.0: self-service balance top-up. Scoped to the caller's own id
-        // from the token — there is no user_id in the body, so it can never
-        // credit another account.
-        .route("/user/redeem", axum::routing::post(redeem::redeem_code))
-        // v1.2.4: the caller's own top-up history, for the account page. Scoped
-        // to the token's uid — there is no id in the path.
-        .route(
-            "/user/redeem-records",
-            axum::routing::get(redeem::list_my_redeem_records),
-        )
-        // v1.0.8: public plan list (hidden excluded) for the shop.
-        .route("/plans", axum::routing::get(admin::list_public_plans))
-        // Admin
-        .route(
-            "/admin/users",
-            axum::routing::get(admin::list_users).post(admin::create_user),
-        )
-        .route(
-            "/admin/users/{id}",
-            axum::routing::put(admin::update_user).delete(admin::delete_user),
-        )
-        // v0.3.4: reset a user's traffic_used + all their rules' traffic_used
-        // (atomic). Separate POST so a PUT to /{id} can't accidentally zero it.
-        .route(
-            "/admin/users/{id}/reset-traffic",
-            axum::routing::post(admin::reset_user_traffic),
-        )
-        // v0.4.10 PR4: admin sets a (temporary) password for a user. Separate
-        // route so a PUT to /{id} (quota/ban edits) can never touch passwords.
-        .route(
-            "/admin/users/{id}/password",
-            axum::routing::put(admin::reset_user_password),
-        )
         // v0.4.10: rules are now owner-scoped and usable by any authenticated
         // user (the handler folds the caller's ResourceScope into every query).
         // Moved out of /admin/* — the path no longer implies an admin guard.
@@ -185,25 +117,6 @@ pub fn routes() -> Router<AppState> {
             "/groups/shared",
             axum::routing::get(groups::list_shared_groups),
         )
-        // v1.0.7: per-user device-group authorization (replaces user-groups).
-        // GET preloads a user's current assignment for the editor; updates go
-        // through PUT /users/{id} (update_user) carrying device_group_ids /
-        // all_device_groups.
-        .route(
-            "/admin/users/{id}/device-groups",
-            axum::routing::get(admin::get_user_device_groups),
-        )
-        // v1.0.7: admin manages a user's plan. POST buy-plan charges the user's
-        // balance and applies the plan (reuses the shop's buy_plan tx); PUT plan
-        // edits the association + expiry without charging (remove / change expiry).
-        .route(
-            "/admin/users/{id}/buy-plan",
-            axum::routing::post(admin::admin_buy_plan_for_user),
-        )
-        .route(
-            "/admin/users/{id}/plan",
-            axum::routing::put(admin::admin_set_user_plan),
-        )
         .route(
             "/nodes/shared",
             axum::routing::get(groups::list_shared_node_summary),
@@ -236,40 +149,14 @@ pub fn routes() -> Router<AppState> {
             "/admin/tunnel-profiles/{id}",
             axum::routing::put(admin::update_tunnel_profile).delete(admin::delete_tunnel_profile),
         )
-        // v1.2.0: redeem-code management. Generation returns the codes once in
-        // display form; the list endpoint can always re-read them.
-        .route(
-            "/admin/redeem-codes",
-            axum::routing::get(redeem::list_codes)
-                .post(redeem::create_codes)
-                .delete(redeem::delete_codes),
-        )
-        .route(
-            "/admin/redeem-codes/{id}/void",
-            axum::routing::post(redeem::void_code),
-        )
-        .route(
-            "/admin/plans",
-            axum::routing::get(admin::list_plans).post(admin::create_plan),
-        )
-        .route(
-            "/admin/plans/{id}",
-            axum::routing::put(admin::update_plan).delete(admin::delete_plan),
-        )
-        // v0.4.10 PR3: admin-managed registration settings (read + update).
-        .route(
-            "/admin/settings/registration",
-            axum::routing::get(admin::get_registration_settings)
-                .put(admin::update_registration_settings),
-        )
-        // v1.2.4: site identity (name / subtitle / announcement / contact).
+        // v1.2.4: site identity (name / subtitle / contact).
         .route(
             "/admin/settings/site",
             axum::routing::get(site::get_site_settings).put(site::update_site_settings),
         )
         // v1.2.0: node-offline notification settings. GET never returns the bot
-        // token / SMTP password (only whether one is set); PUT treats an empty
-        // credential as "keep the stored one".
+        // token (only whether one is set); PUT treats an empty credential as
+        // "keep the stored one".
         .route(
             "/admin/settings/notify",
             axum::routing::get(notify::get_notify_settings).put(notify::update_notify_settings),
@@ -399,4 +286,107 @@ pub fn routes() -> Router<AppState> {
             "/node/upgrade_result",
             axum::routing::post(stats::receive_upgrade_result),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::db::schema::SCHEMA_SQL;
+    use crate::db::sqlite_repo::SqliteRepository;
+    use axum::body::Body;
+    use axum::http::{Method, Request, StatusCode};
+    use sqlx::sqlite::SqlitePoolOptions;
+    use tower::ServiceExt;
+
+    async fn test_app() -> Router {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("connect memory db");
+        sqlx::query(SCHEMA_SQL)
+            .execute(&pool)
+            .await
+            .expect("create schema");
+        let state = AppState {
+            db: Arc::new(SqliteRepository::new(pool)),
+            config: Config {
+                database_path: "sqlite::memory:".into(),
+                listen: "127.0.0.1:0".into(),
+                key: "test-key".into(),
+                jwt_secret: "test-secret".into(),
+                public_dir: "public".into(),
+                public_panel_url: String::new(),
+                cors_origins: vec![],
+                geoip_enabled: false,
+                geoip_cache_ttl: 604_800,
+            },
+            release_cache: ReleaseCache::new(),
+            node_connections: ws::NodeConnections::new(),
+            diagnose: diagnose::DiagnoseRegistry::new(),
+            geoip_in_flight: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
+        };
+        routes().with_state(state)
+    }
+
+    #[tokio::test]
+    async fn registration_and_user_management_routes_are_not_mounted() {
+        let app = test_app().await;
+        for (method, path) in [
+            (Method::POST, "/auth/register"),
+            (Method::GET, "/auth/registration-status"),
+            (Method::GET, "/admin/users"),
+            (Method::POST, "/admin/users"),
+            (Method::PUT, "/admin/users/2"),
+            (Method::POST, "/admin/users/2/reset-traffic"),
+            (Method::PUT, "/admin/users/2/password"),
+            (Method::GET, "/admin/users/2/device-groups"),
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method.clone())
+                        .uri(path)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::NOT_FOUND,
+                "{method} {path} must not be mounted"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn auth_status_and_self_username_routes_are_mounted() {
+        let app = test_app().await;
+        let status = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/auth/status")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::OK);
+
+        let username = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::PUT)
+                    .uri("/user/username")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(username.status(), StatusCode::UNAUTHORIZED);
+    }
 }

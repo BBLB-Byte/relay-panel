@@ -1,4 +1,4 @@
-import { Layout, Menu, Button, Space, Typography, Segmented, Modal, Form, Input, message, Spin, Badge, Tooltip, Drawer, Dropdown } from 'antd';
+import { Layout, Menu, Button, Space, Typography, Segmented, Modal, Form, Input, message, Spin, Tooltip, Drawer, Dropdown } from 'antd';
 import type { MenuProps } from 'antd';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useEffect, useState, Suspense } from 'react';
@@ -15,9 +15,6 @@ import {
   LogoutOutlined,
   LockOutlined,
   SettingOutlined,
-  ShoppingOutlined,
-  TeamOutlined,
-  NotificationOutlined,
   GithubOutlined,
 } from '@ant-design/icons';
 import { useI18n } from '../i18n/context';
@@ -25,7 +22,6 @@ import api from '../api/client';
 import type { ApiEnvelope } from '../api/types';
 import { useAuth } from '../auth/useAuth';
 import { useSite } from '../hooks/useSite';
-import { useAnnouncementBadge } from '../hooks/useAnnouncementBadge';
 import { useIsMobile } from '../hooks/useIsMobile';
 import { makePasswordValidator } from '../utils/password';
 
@@ -38,9 +34,6 @@ export default function MainLayout() {
   const { t, lang, setLang } = useI18n();
   const { isAdmin, user, logout: authLogout } = useAuth();
   const site = useSite();
-  // Marked seen by the archive page itself, so the dot clears only once the
-  // notices have actually been shown.
-  const { unread } = useAnnouncementBadge(user?.id ?? null);
   const [changePwOpen, setChangePwOpen] = useState(false);
   const [pwForm] = Form.useForm();
   const [pwSubmitting, setPwSubmitting] = useState(false);
@@ -51,47 +44,24 @@ export default function MainLayout() {
   const [siderCollapsed, setSiderCollapsed] = useState(false);
 
   // v0.4.11 PR2: role-based navigation.
-  // Admin: Dashboard → 个人中心, 转发规则, 设备分组, 节点状态, 隧道配置, 用户管理, 系统设置
+  // Admin: Dashboard → 个人中心, 转发规则, 节点状态, 网络监控, 设备分组, 系统设置
   // Regular: 个人中心, 我的规则, 可用节点
   // v1.0.7: 仪表盘 (/) is admin-only — the regular-user dashboard was removed
   // (redirects to /account), so regular users no longer get this menu entry.
   const dashboardItem = { key: '/', icon: <DashboardOutlined />, label: t('dashboard') };
   const sharedItems = [
     { key: '/account', icon: <UserOutlined />, label: t('personalCenter') },
-    { key: '/shop', icon: <ShoppingOutlined />, label: t('shop') },
     { key: '/rules', icon: <ApiOutlined />, label: t('myRules') },
     { key: '/nodes', icon: <CloudServerOutlined />, label: t('availableNodes') },
   ];
-  // v1.2.4: the admin list had grown to seven top-level entries. Grouped into
-  // two submenus by what they ARE, not just to shorten the list:
-  //
-  //   billing  — records you create, edit and delete day to day
-  //   system   — configuration you set once, plus the audit trail
-  //
-  // Plans and redeem codes deliberately did NOT go under 系统设置: generating
-  // codes is a routine task, and burying a daily CRUD page inside "system
-  // settings" costs a click every time and misfiles it besides.
-  const billingChildren = [
-    { key: '/users', label: t('users') },
-    { key: '/plans', label: t('planManagement') },
-    { key: '/redeem-codes', label: t('redeemCodes') },
-  ];
   const systemChildren = [
     { key: '/site-settings', label: t('siteSettings') },
-    { key: '/settings', label: t('basicSettings') },
     { key: '/notify-settings', label: t('notifySettings') },
-    { key: '/announcement-admin', label: t('announcementAdmin') },
     { key: '/audit-log', label: t('auditLog') },
   ];
   const adminOnlyItems = [
     { key: '/latency', icon: <RadarChartOutlined />, label: t('networkMonitor') },
     { key: '/groups', icon: <ClusterOutlined />, label: t('deviceGroups') },
-    {
-      key: 'grp-billing',
-      icon: <TeamOutlined />,
-      label: t('userAndBilling'),
-      children: billingChildren,
-    },
     {
       key: 'grp-system',
       icon: <SettingOutlined />,
@@ -105,11 +75,9 @@ export default function MainLayout() {
 
   // Expand whichever group holds the current page. Synced with route changes
   // while still letting the user manually toggle submenus.
-  const routeGroupKey = billingChildren.some((c) => c.key === location.pathname)
-    ? 'grp-billing'
-    : systemChildren.some((c) => c.key === location.pathname)
-      ? 'grp-system'
-      : '';
+  const routeGroupKey = systemChildren.some((c) => c.key === location.pathname)
+    ? 'grp-system'
+    : '';
   const [openKeys, setOpenKeys] = useState<string[]>(() => (routeGroupKey ? [routeGroupKey] : []));
   useEffect(() => {
     if (routeGroupKey) {
@@ -225,8 +193,8 @@ export default function MainLayout() {
     />
   );
 
-  // The phone header has room for a bell and one menu; everything the desktop
-  // header spreads across a row lives here. The first row says who is signed
+  // The phone header has room for one menu; everything the desktop header
+  // spreads across a row lives here. The first row says who is signed
   // in, which the desktop header shows as the role text.
   const moreItems: MenuProps['items'] = [
     { key: 'who', label: `${user?.username ?? ''} · ${isAdmin ? t('admin') : t('user')}`, disabled: true },
@@ -262,20 +230,13 @@ export default function MainLayout() {
   const flatNavLabels: Record<string, string> = {
     '/': t('dashboard'),
     '/account': t('personalCenter'),
-    '/shop': t('shop'),
     '/rules': t('myRules'),
     '/nodes': t('availableNodes'),
     '/latency': t('networkMonitor'),
     '/groups': t('deviceGroups'),
-    '/users': t('users'),
-    '/plans': t('planManagement'),
-    '/redeem-codes': t('redeemCodes'),
     '/site-settings': t('siteSettings'),
-    '/settings': t('basicSettings'),
     '/notify-settings': t('notifySettings'),
-    '/announcement-admin': t('announcementAdmin'),
     '/audit-log': t('auditLog'),
-    '/announcements': t('announcements'),
   };
   const currentSectionLabel = flatNavLabels[selectedMenuKey] || '';
 
@@ -327,9 +288,6 @@ export default function MainLayout() {
                 <Text strong ellipsis={{ tooltip: brand }} style={{ fontSize: 16, minWidth: 0 }}>{brand}</Text>
               </div>
               <Space size={4} style={{ flexShrink: 0 }}>
-                <Badge dot={unread} offset={[-6, 6]}>
-                  <Button type="text" icon={<NotificationOutlined />} aria-label={t('announcements')} onClick={() => navigate('/announcements')} />
-                </Badge>
                 <Dropdown menu={{ items: moreItems, onClick: onMore }} trigger={['click']} placement="bottomRight">
                   <Button type="text" icon={<EllipsisOutlined />} aria-label={t('moreActions')} />
                 </Dropdown>
@@ -345,16 +303,6 @@ export default function MainLayout() {
                 )}
               </div>
               <Space size={12}>
-                <Badge dot={unread} offset={[-4, 2]}>
-                  <Button
-                    type="text"
-                    size="small"
-                    icon={<NotificationOutlined />}
-                    onClick={() => navigate('/announcements')}
-                  >
-                    {t('announcements')}
-                  </Button>
-                </Badge>
                 <Segmented
                   size="small"
                   value={lang}

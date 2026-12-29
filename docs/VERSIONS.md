@@ -6,7 +6,7 @@ RelayPanel ships **two independent version tracks** since v1.2:
 - **Node** — the `relay-node` forwarding binary. Tagged `node-vX.Y.Z`.
 
 The two version numbers **do not have to match**. A panel-only update (new UI,
-API, billing logic) does NOT rebuild or republish the node, and a node-only
+API, traffic accounting) does NOT rebuild or republish the node, and a node-only
 update (forwarding fix, new arch) does NOT touch the panel. Each track has its
 own pre-flight check, its own GitHub Release, and its own changelog.
 
@@ -111,7 +111,7 @@ tagging.
 
 A node release is only tagged when something node-side actually changed
 (forwarding, the self-updater, the reporter, node CLI, or a node dependency).
-A panel-only change (UI, API, billing, plans) must NOT produce a new `node-v*`
+A panel-only change (UI, API, traffic accounting) must NOT produce a new `node-v*`
 tag, must NOT republish identical node binaries, and must NOT move
 `relay-panel-node:latest`. The split CI (above) enforces this: only a `node-v*`
 tag builds node artifacts.

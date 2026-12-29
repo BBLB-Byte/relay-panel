@@ -9,8 +9,8 @@ import type { ApiEnvelope, SiteNotice } from '../api/types';
  * requirements, not just different fields: the login page reads branding with
  * no token, and these must not be served to unauthenticated callers.
  *
- * Same cache + subscriber shape as useSite, for the same reason — an admin who
- * edits the announcement should see the banner change, not a stale copy.
+ * Same cache + subscriber shape as useSite so an admin who edits the contact
+ * sees it update without a full reload.
  */
 const EMPTY: SiteNotice = { contact: '' };
 
@@ -22,7 +22,7 @@ function fetchNotice(): Promise<SiteNotice> {
     cached = api
       .get<unknown, ApiEnvelope<SiteNotice>>('/user/site-notice')
       .then((res) => (res.code === 0 && res.data ? res.data : EMPTY))
-      // An unreachable announcement is not worth an error toast on every page.
+      // An unreachable contact lookup is not worth an error toast on every page.
       .catch(() => EMPTY);
   }
   return cached;

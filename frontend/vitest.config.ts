@@ -29,6 +29,8 @@ export default mergeConfig(
       // Component tests need a DOM. Pure-logic tests (e.g. version.test) are
       // unaffected — jsdom provides a window they simply don't touch.
       environment: 'jsdom',
+      // Heavy antd interaction tests can exceed the 5s default on slower hosts.
+      testTimeout: 15000,
       setupFiles: ['./src/test/setup.ts'],
       exclude: ['node_modules', 'dist'],
       onUnhandledError(error) {

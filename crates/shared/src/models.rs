@@ -9,7 +9,11 @@ pub struct User {
     pub id: i64,
     pub username: String,
     pub password: String,
+    /// Legacy column kept for non-destructive database compatibility. Billing
+    /// has been removed and no active code reads or writes it.
     pub balance: String,
+    /// Legacy column kept for non-destructive database compatibility. Plans
+    /// have been removed and no active code reads or writes it.
     pub plan_id: Option<i64>,
     /// v1.0.7: replaces the old `group_id` permission-group link. When true the
     /// user may use ALL device groups (admins are always treated as true). When
@@ -32,7 +36,8 @@ pub struct User {
     /// admin reset / ban to instantly revoke previously-issued tokens.
     #[serde(default)]
     pub token_version: i64,
-    /// v1.0.8: plan expiry (TEXT 'YYYY-MM-DD HH:MM:SS' UTC, NULL = no expiry).
+    /// Legacy plan-expiry column kept for non-destructive database
+    /// compatibility; plans have been removed and it is no longer enforced.
     #[serde(default)]
     pub plan_expire_at: Option<String>,
     /// v1.0.8: admin suspension. true = forwarding gated off via
@@ -151,51 +156,6 @@ pub const MIN_AUTO_RESTART_MINUTES: i32 = 5;
 /// Max length (in Unicode scalar values) of `ForwardRule::category`.
 pub const MAX_RULE_CATEGORY_LEN: usize = 32;
 
-/// v1.2.0: a balance top-up code.
-///
-/// `amount` is a canonical balance string (see [`crate::money`]), the same
-/// representation as `users.balance`, so redeeming is exact integer-cent
-/// arithmetic with no float anywhere on the money path.
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
-pub struct RedeemCode {
-    pub id: i64,
-    pub code: String,
-    pub amount: String,
-    /// "unused" | "used" | "void".
-    pub status: String,
-    /// Who redeemed it. NULL when unused — or when the redeeming account was
-    /// later deleted (the FK is ON DELETE SET NULL so the money-in record
-    /// survives the account).
-    pub used_by: Option<i64>,
-    pub used_at: Option<String>,
-    /// NULL = never expires. An expired code is refused but KEEPS its 'unused'
-    /// status, so an admin can extend the batch instead of regenerating it.
-    pub expires_at: Option<String>,
-    pub batch_id: String,
-    pub remark: String,
-    pub created_at: String,
-}
-
-/// Max codes one generation request may create. A batch is written in a single
-/// transaction, so this bounds both the request's memory and how long that
-/// transaction holds the write lock.
-pub const MAX_REDEEM_BATCH: i64 = 1000;
-
-/// v1.2.0: why a redemption was refused. Distinct variants because the user-
-/// facing message differs and "wrong code" must NOT be distinguishable from
-/// "someone else's code" — see the API layer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedeemError {
-    /// No such code, or it is already used / voided. Deliberately one variant:
-    /// telling a stranger "this code exists but is already used" leaks that the
-    /// code is real, which turns brute-forcing into a two-step oracle.
-    NotRedeemable,
-    /// The code exists and is unused, but past its expiry.
-    Expired,
-    /// Crediting would push the balance past `money::MAX_BALANCE_CENTS`.
-    BalanceOverflow,
-}
-
 #[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
 pub struct DeviceGroup {
     pub id: i64,
@@ -244,7 +204,7 @@ pub struct SharedGroupSummary {
     pub line_type: Option<String>,
     /// v1.0.7: admin "hidden" flag. Carried here so the node-status path can
     /// filter it out (regular users don't see hidden lines in node status),
-    /// while the rule dropdown / shop still list it. Default false.
+    /// while the rule dropdown still lists it. Default false.
     #[serde(default)]
     pub hidden: bool,
     /// Panel-wide display order (see `DeviceGroup::sort_order`).
@@ -349,54 +309,6 @@ pub struct TunnelProfile {
     /// 1 = seeded builtin (not deletable).
     pub is_builtin: bool,
     pub uid: i64,
-    pub created_at: String,
-}
-
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
-pub struct Plan {
-    pub id: i64,
-    pub name: String,
-    pub max_rules: i32,
-    pub traffic: i64,
-    pub speed_limit: i32,
-    pub ip_limit: i32,
-    pub price: String,
-    /// v1.0.8: 'data' = traffic-quota plan, 'time' = time-limited plan.
-    #[serde(default = "default_plan_type")]
-    pub plan_type: String,
-    /// v1.0.8: validity in days (0 = unlimited). Only meaningful for time plans.
-    #[serde(default)]
-    pub duration_days: i32,
-    /// v1.0.8: hidden from the public plan list + not self-purchasable.
-    #[serde(default)]
-    pub hidden: bool,
-    /// v1.0.8: buying resets traffic_used to 0.
-    #[serde(default)]
-    pub reset_traffic: bool,
-    /// v1.0.8: free-form line shown under the plan name in the shop.
-    #[serde(default)]
-    pub description: String,
-    /// v1.0.9: when true, buying this plan grants access to ALL inbound groups
-    /// (sets the user's all_device_groups flag). When false, buying grants the
-    /// groups in plan_device_groups (appended to the user's existing set).
-    #[serde(default)]
-    pub grant_all_groups: bool,
-    pub created_at: String,
-}
-
-fn default_plan_type() -> String {
-    "data".to_string()
-}
-
-/// v1.0.8: a purchase order. plan_name + price are SNAPSHOTS at buy time so
-/// the history stays accurate after a plan is renamed/retired/deleted.
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
-pub struct Order {
-    pub id: i64,
-    pub user_id: i64,
-    pub plan_id: Option<i64>,
-    pub plan_name: String,
-    pub price: String,
     pub created_at: String,
 }
 

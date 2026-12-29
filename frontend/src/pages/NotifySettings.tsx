@@ -45,12 +45,10 @@ export default function NotifySettings() {
   const [testing, setTesting] = useState<string | null>(null);
   const [cfg, setCfg] = useState<NotifyConfigPublic | null>(null);
   const [clearTgToken, setClearTgToken] = useState(false);
-  const [clearSmtpPwd, setClearSmtpPwd] = useState(false);
   const [history, setHistory] = useState<NotifyHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
 
   const telegramEnabled = Form.useWatch('telegram_enabled', form) ?? false;
-  const emailEnabled = Form.useWatch('email_enabled', form) ?? false;
   const globallyEnabled = Form.useWatch('enabled', form) ?? false;
 
   const loadHistory = useCallback(async () => {
@@ -79,8 +77,7 @@ export default function NotifySettings() {
       }
       setCfg(res.data);
       setClearTgToken(false);
-      setClearSmtpPwd(false);
-      form.setFieldsValue({ ...res.data, telegram_bot_token: '', smtp_password: '' });
+      form.setFieldsValue({ ...res.data, telegram_bot_token: '' });
     } catch {
       message.error(t('settingsLoadFailed'));
     } finally {
@@ -103,14 +100,11 @@ export default function NotifySettings() {
         ...values,
         telegram_bot_token: values.telegram_bot_token || '',
         clear_telegram_bot_token: clearTgToken && !values.telegram_bot_token,
-        smtp_password: values.smtp_password || '',
-        clear_smtp_password: clearSmtpPwd && !values.smtp_password,
       });
       if (res.code !== 0) { message.error(res.message); return false; }
       setCfg(res.data ?? null);
       setClearTgToken(false);
-      setClearSmtpPwd(false);
-      form.setFieldsValue({ telegram_bot_token: '', smtp_password: '' });
+      form.setFieldsValue({ telegram_bot_token: '' });
       if (!silent) message.success(t('settingsSaved'));
       return true;
     } catch {
@@ -121,11 +115,11 @@ export default function NotifySettings() {
     }
   };
 
-  const onTest = async (channel: 'telegram' | 'email') => {
+  const onTest = async () => {
     if (!(await save(true))) return;
-    setTesting(channel);
+    setTesting('telegram');
     try {
-      const res = await api.post<unknown, ApiEnvelope<TestNotifyResult>>('/admin/settings/notify/test', { channel });
+      const res = await api.post<unknown, ApiEnvelope<TestNotifyResult>>('/admin/settings/notify/test', { channel: 'telegram' });
       if (res.code !== 0) { message.error(res.message); return; }
       if (res.data?.ok) message.success(t('notifyTestSent'));
       else message.error(`${t('notifyTestFailed')}: ${res.data?.detail ?? ''}`, 8);
@@ -138,7 +132,6 @@ export default function NotifySettings() {
   };
 
   const telegramConfigured = Boolean(cfg?.telegram_bot_token_set && cfg.telegram_chat_id);
-  const emailConfigured = Boolean(cfg?.smtp_host && cfg.smtp_to);
 
   const columns = [
     { title: t('notifyHistoryTime'), dataIndex: 'created_at', key: 'created_at', width: 180, render: (v: string) => new Date(v).toLocaleString() },
@@ -175,69 +168,33 @@ export default function NotifySettings() {
                 <SwitchRow name="notify_version_outdated" label={t('notifyVersionOutdated')} hint={t('notifyVersionOutdatedHint')} />
               </Col>
             </Row>
-            {globallyEnabled && !telegramEnabled && !emailEnabled && <Alert type="warning" showIcon message={t('notifyNoChannelsHint')} style={{ marginTop: 8 }} />}
+            {globallyEnabled && !telegramEnabled && <Alert type="warning" showIcon message={t('notifyNoChannelsHint')} style={{ marginTop: 8 }} />}
           </Card>
 
           <Card size="small" title={t('notificationChannels')} style={{ marginBottom: 16 }}>
-            <Row gutter={16}>
-              <Col xs={24} lg={12}>
-                <Card size="small" title={<Space>Telegram <ChannelStatus enabled={telegramEnabled} configured={telegramConfigured} t={t} /></Space>} style={{ height: '100%' }}>
-                  <SwitchRow name="telegram_enabled" label={t('channelEnableLabel')} />
-                  <Form.Item
-                    name="telegram_bot_token"
-                    label="Bot Token"
-                    extra={
-                      cfg?.telegram_bot_token_set ? (
-                        <Space size={8} wrap>
-                          <span>{clearTgToken ? t('credentialWillBeCleared') : t('credentialKeepHint')}</span>
-                          <Button type="link" size="small" danger={!clearTgToken} style={{ padding: 0 }} onClick={() => setClearTgToken((v) => !v)}>
-                            {clearTgToken ? t('cancel') : t('clearSavedCredential')}
-                          </Button>
-                        </Space>
-                      ) : t('credentialKeepHint')
-                    }
-                  >
-                    <Input.Password autoComplete="off" onChange={() => setClearTgToken(false)} placeholder={cfg?.telegram_bot_token_set ? t('credentialConfigured') : t('credentialEmpty')} />
-                  </Form.Item>
-                  <Form.Item name="telegram_chat_id" label="Chat ID" extra={t('telegramChatIdHint')}>
-                    <Input autoComplete="off" placeholder="-1001234567890" />
-                  </Form.Item>
-                  <Button icon={<SendOutlined />} loading={testing === 'telegram'} onClick={() => void onTest('telegram')}>{t('saveAndTest')}</Button>
-                </Card>
-              </Col>
-              <Col xs={24} lg={12}>
-                <Card size="small" title={<Space>{t('email')} <ChannelStatus enabled={emailEnabled} configured={emailConfigured} t={t} /></Space>} style={{ height: '100%' }}>
-                  <SwitchRow name="email_enabled" label={t('channelEnableLabel')} />
-                  <Row gutter={16}>
-                    <Col xs={24} md={12}><Form.Item name="smtp_host" label={t('smtpHost')}><Input autoComplete="off" placeholder="smtp.example.com" /></Form.Item></Col>
-                    <Col xs={12} md={6}><Form.Item name="smtp_port" label={t('smtpPort')} extra={t('smtpPortHint')}><InputNumber min={1} max={65535} style={{ width: '100%' }} placeholder="465" /></Form.Item></Col>
-                    <Col xs={12} md={6}><Form.Item name="smtp_tls" label={t('smtpTls')} extra={t('smtpTlsHint')} valuePropName="checked"><Switch aria-label={t('smtpTls')} /></Form.Item></Col>
-                    <Col xs={24} md={12}><Form.Item name="smtp_username" label={t('smtpUsername')}><Input autoComplete="off" placeholder="ops@example.com" /></Form.Item></Col>
-                    <Col xs={24} md={12}>
-                      <Form.Item
-                        name="smtp_password"
-                        label={t('smtpPassword')}
-                        extra={
-                          cfg?.smtp_password_set ? (
-                            <Space size={8} wrap>
-                              <span>{clearSmtpPwd ? t('credentialWillBeCleared') : t('credentialKeepHint')}</span>
-                              <Button type="link" size="small" danger={!clearSmtpPwd} style={{ padding: 0 }} onClick={() => setClearSmtpPwd((v) => !v)}>
-                                {clearSmtpPwd ? t('cancel') : t('clearSavedCredential')}
-                              </Button>
-                            </Space>
-                          ) : t('credentialKeepHint')
-                        }
-                      >
-                        <Input.Password autoComplete="new-password" onChange={() => setClearSmtpPwd(false)} placeholder={cfg?.smtp_password_set ? t('credentialConfigured') : t('credentialEmpty')} />
-                      </Form.Item>
-                    </Col>
-                    <Col xs={24} md={12}><Form.Item name="smtp_from" label={t('smtpFrom')} extra={t('smtpFromHint')}><Input autoComplete="off" placeholder="ops@example.com" /></Form.Item></Col>
-                    <Col xs={24}><Form.Item name="smtp_to" label={t('smtpTo')} extra={t('smtpToHint')}><Input autoComplete="off" placeholder="admin@example.com" /></Form.Item></Col>
-                  </Row>
-                  <Button icon={<SendOutlined />} loading={testing === 'email'} onClick={() => void onTest('email')}>{t('saveAndTest')}</Button>
-                </Card>
-              </Col>
-            </Row>
+            <Card size="small" title={<Space>Telegram <ChannelStatus enabled={telegramEnabled} configured={telegramConfigured} t={t} /></Space>}>
+              <SwitchRow name="telegram_enabled" label={t('channelEnableLabel')} />
+              <Form.Item
+                name="telegram_bot_token"
+                label="Bot Token"
+                extra={
+                  cfg?.telegram_bot_token_set ? (
+                    <Space size={8} wrap>
+                      <span>{clearTgToken ? t('credentialWillBeCleared') : t('credentialKeepHint')}</span>
+                      <Button type="link" size="small" danger={!clearTgToken} style={{ padding: 0 }} onClick={() => setClearTgToken((v) => !v)}>
+                        {clearTgToken ? t('cancel') : t('clearSavedCredential')}
+                      </Button>
+                    </Space>
+                  ) : t('credentialKeepHint')
+                }
+              >
+                <Input.Password autoComplete="off" onChange={() => setClearTgToken(false)} placeholder={cfg?.telegram_bot_token_set ? t('credentialConfigured') : t('credentialEmpty')} />
+              </Form.Item>
+              <Form.Item name="telegram_chat_id" label="Chat ID" extra={t('telegramChatIdHint')}>
+                <Input autoComplete="off" placeholder="-1001234567890" />
+              </Form.Item>
+              <Button icon={<SendOutlined />} loading={testing === 'telegram'} onClick={() => void onTest()}>{t('saveAndTest')}</Button>
+            </Card>
           </Card>
 
           <Card size="small" title={t('deliveryHistory')}>

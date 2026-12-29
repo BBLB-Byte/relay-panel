@@ -9,7 +9,7 @@ import { useAuth } from './auth/useAuth';
  * long-term from localStorage).
  *
  * This is defense-in-depth alongside the backend's AdminOnly → 403: even if a
- * non-admin navigates directly to /users, they see a 403 page, not the admin
+ * non-admin navigates directly to an admin-only route, they see a 403 page, not the admin
  * UI flashing before the API rejects them.
  */
 export function RequireAdmin({ children }: { children: React.ReactNode }) {

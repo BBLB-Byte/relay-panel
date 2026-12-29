@@ -20,8 +20,6 @@ const ACTIONS = [
   'delete_user',
   'reset_password',
   'reset_traffic',
-  'admin_buy_plan',
-  'admin_set_plan',
   'delete_rule',
   'restart_rule',
   'delete_group',
@@ -30,17 +28,10 @@ const ACTIONS = [
   'upgrade_node',
   'upgrade_panel',
   'upgrade_node_failed',
-  'create_redeem_codes',
-  'void_redeem_code',
-  'delete_redeem_codes',
-  'redeem_code',
   'update_notify_settings',
   'update_site_settings',
   'update_latency_config',
   'clear_latency_history',
-  'create_announcement',
-  'update_announcement',
-  'delete_announcement',
 ] as const;
 
 /** Actions that destroy something get a red tag, so a delete stands out when
@@ -50,13 +41,10 @@ const DESTRUCTIVE = new Set<string>([
   'delete_user',
   'delete_rule',
   'delete_group',
-  'delete_redeem_codes',
   'clear_latency_history',
   'rotate_group_token',
   'reset_password',
   'reset_traffic',
-  'void_redeem_code',
-  'delete_announcement',
 ]);
 
 const PAGE_SIZE = 20;

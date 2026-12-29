@@ -1,4 +1,3 @@
-use crate::models::Plan;
 use serde::{Deserialize, Serialize};
 
 /// The config-protocol version this panel/node build speaks.
@@ -44,80 +43,11 @@ pub struct LoginResponse {
     pub admin: bool,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct RegisterRequest {
-    pub username: String,
-    pub password: String,
-    /// v0.4.21 PR2: optional plan selection during registration.
-    /// When omitted, the server uses the default registration plan.
-    #[serde(default)]
-    pub plan_id: Option<i64>,
-}
-
-/// v0.4.10 PR3: public registration-status response (GET /auth/registration-status).
-/// v0.4.21 PR2: now includes default_plan_id and the list of allowed plans so the
-/// registration page can render a plan selector.
+/// Public auth-status response (GET /auth/status).
 #[derive(Debug, Serialize, Deserialize)]
-pub struct RegistrationStatus {
-    pub enabled: bool,
-    pub default_plan_id: i64,
-    pub plans: Vec<Plan>,
-    /// v0.4.22: whether the default admin account still has must_change_password
-    /// set. The login page uses this to decide whether to show the security
-    /// reminder banner. Only meaningful when the DB has been seeded.
+pub struct AuthStatus {
+    /// Whether the default admin account still has must_change_password set.
     pub default_password_change_required: bool,
-}
-
-/// v0.4.10 PR3: admin update body for PUT /admin/settings/registration.
-/// v0.4.21 PR2: added allowed_plan_ids for multi-plan registration support.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct RegistrationSettingsRequest {
-    pub enabled: bool,
-    pub default_plan_id: i64,
-    pub allowed_plan_ids: Vec<i64>,
-}
-
-// === Admin API — Users ===
-/// Update an existing user's admin-editable fields. All fields optional — only
-/// provided fields are updated. Deliberately does NOT allow changing:
-///   - password (separate endpoint with current-password verification)
-///   - admin role (no privilege escalation via this endpoint)
-///   - user id / username (immutable identity)
-///
-/// v0.3.4: single-admin MVP — no owner isolation, no self-service for non-admins.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct UpdateUserRequest {
-    /// Account balance (stored as TEXT in DB).
-    /// v0.3.5: validated strictly — non-negative decimal, ≤ 2 fraction digits,
-    /// ≤ 9999999999.99. The handler canonicalises before storing so every row
-    /// looks the same regardless of what the caller typed.
-    #[serde(default)]
-    pub balance: Option<String>,
-    /// Max forwarding rules the user can create (advisory in single-admin mode).
-    /// Clamped to 0..=100000 to prevent overflow / absurd values.
-    #[serde(default)]
-    pub max_rules: Option<i32>,
-    /// Traffic cap in bytes; 0 = unlimited.
-    #[serde(default)]
-    pub traffic_limit: Option<i64>,
-    /// Ban / unban the user. true = banned (all their rules stop forwarding).
-    /// Cannot ban admin users (the handler rejects it).
-    #[serde(default)]
-    pub banned: Option<bool>,
-    /// v1.0.8: suspend / unsuspend the user. true = forwarding gated off via
-    /// list_active_for_config (login still allowed; no token_version bump).
-    /// Cannot suspend admin users (the handler rejects it). Buying a plan does
-    /// NOT auto-clear suspension.
-    #[serde(default)]
-    pub suspended: Option<bool>,
-    /// v1.0.7: set the user's device-group authorization directly. `Some(list)`
-    /// replaces the user's explicit device-group assignments. Ignored when
-    /// `all_device_groups` is Some(true).
-    #[serde(default)]
-    pub device_group_ids: Option<Vec<i64>>,
-    /// v1.0.7: when Some, sets the per-user "all device groups" flag.
-    #[serde(default)]
-    pub all_device_groups: Option<bool>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -307,10 +237,10 @@ pub struct ListenerConfig {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub block_local_targets: bool,
     // v0.4.7: the placeholder `speed_limit` / `ip_limit` wire fields were
-    // removed. They were always None and no node ever read them. The DB columns
-    // on users/plans are kept (deprecated) to avoid a pointless migration, but
-    // the ListenerConfig wire struct no longer carries them. CONFIG_PROTOCOL_VERSION
-    // bumps 3→4 so a v0.4.6 node (which still expects these fields) is gated.
+    // removed. They were always None and no node ever read them. The legacy DB
+    // columns are kept to avoid a destructive migration, but the ListenerConfig
+    // wire struct no longer carries them. CONFIG_PROTOCOL_VERSION bumps 3→4 so
+    // a v0.4.6 node (which still expects these fields) is gated.
 }
 
 /// v1.2.15: the PROXY protocol header version a node sends to a rule's target.
@@ -1493,7 +1423,7 @@ pub struct CreateGroupRequest {
     /// the caller owns the group.
     #[serde(default)]
     pub owner_uid: Option<i64>,
-    /// v1.0.8: traffic billing multiplier for this line. Users are charged
+    /// v1.0.8: traffic accounting multiplier for this line. Traffic counters are
     /// real bytes × rate (rounded) in apply_traffic_batch; rule/user byte
     /// counters keep real bytes. Range 0.1..=100, default 1.0. The handler
     /// clamps `None` to 1.0 and rejects out-of-range values with 400.
@@ -1512,7 +1442,7 @@ pub struct UpdateGroupRequest {
     pub group_type: Option<GroupType>,
     pub connect_host: Option<String>,
     pub port_range: Option<String>,
-    /// v1.0.8: billing rate. Range 0.1..=100 (validated at the handler).
+    /// v1.0.8: traffic accounting rate. Range 0.1..=100 (validated at the handler).
     #[serde(default)]
     pub rate: Option<f64>,
     /// v1.0.7: hide from regular users' shared views. None = leave unchanged.
@@ -1526,89 +1456,6 @@ pub struct UpdateGroupRequest {
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ReorderGroupsRequest {
     pub ids: Vec<i64>,
-}
-
-// === Admin API — Plans (v1.0.8) ===
-/// Create a plan. price is a decimal string (canonicalized via parse_balance).
-/// plan_type 'data' = traffic-quota plan, 'time' = time-limited (duration_days).
-#[derive(Debug, Serialize, Deserialize)]
-pub struct CreatePlanRequest {
-    pub name: String,
-    pub max_rules: i32,
-    pub traffic: i64,
-    pub price: String,
-    /// 'data' or 'time'. Defaults to 'data' when omitted.
-    #[serde(default = "default_plan_type")]
-    pub plan_type: String,
-    /// Validity in days (0 = unlimited). Required > 0 for time plans.
-    #[serde(default)]
-    pub duration_days: i32,
-    #[serde(default)]
-    pub hidden: bool,
-    #[serde(default)]
-    pub reset_traffic: bool,
-    #[serde(default)]
-    pub description: String,
-    /// v1.0.9: buying grants ALL inbound groups (sets all_device_groups).
-    #[serde(default)]
-    pub grant_all_groups: bool,
-    /// v1.0.9: device groups granted on purchase (when grant_all_groups=false).
-    #[serde(default)]
-    pub device_group_ids: Vec<i64>,
-}
-
-fn default_plan_type() -> String {
-    "data".to_string()
-}
-
-/// Update a plan. All fields optional.
-#[derive(Debug, Default, Serialize, Deserialize)]
-pub struct UpdatePlanRequest {
-    pub name: Option<String>,
-    pub max_rules: Option<i32>,
-    pub traffic: Option<i64>,
-    pub price: Option<String>,
-    #[serde(default)]
-    pub plan_type: Option<String>,
-    #[serde(default)]
-    pub duration_days: Option<i32>,
-    #[serde(default)]
-    pub hidden: Option<bool>,
-    #[serde(default)]
-    pub reset_traffic: Option<bool>,
-    #[serde(default)]
-    pub description: Option<String>,
-    /// v1.0.9: grant ALL inbound groups on purchase.
-    #[serde(default)]
-    pub grant_all_groups: Option<bool>,
-    /// v1.0.9: REPLACE the plan's device-group grant set. None = leave as-is.
-    #[serde(default)]
-    pub device_group_ids: Option<Vec<i64>>,
-}
-
-/// v1.0.8: self-purchase body. plan_id must reference a visible (hidden=0) plan.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct BuyPlanRequest {
-    pub plan_id: i64,
-}
-
-/// v1.0.7: admin assigns a plan to a user, charging the user's balance (same
-/// rules as a self-purchase). Hidden plans are allowed here.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AdminBuyPlanRequest {
-    pub plan_id: i64,
-}
-
-/// v1.0.7: admin edits a user's plan association + expiry WITHOUT charging.
-/// `clear = true` removes the plan entirely (plan_id + plan_expire_at → NULL).
-/// `clear = false` keeps the user's current plan_id and sets the expiry, where
-/// `plan_expire_at = None` means "never expires".
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AdminSetUserPlanRequest {
-    #[serde(default)]
-    pub clear: bool,
-    #[serde(default)]
-    pub plan_expire_at: Option<String>,
 }
 
 // === Admin API — Tunnel Profiles (v0.4.0) ===

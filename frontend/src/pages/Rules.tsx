@@ -4,7 +4,7 @@ import { PlusOutlined, ReloadOutlined, EditOutlined, ApiOutlined, CopyOutlined, 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
-import type { ApiEnvelope, ForwardRule, DeviceGroup, User, UserSelf, RuleTargetInput, DiagnoseResponse, NodeDiagnoseStatus, DiagnoseTargetResult, SharedGroupSummary, RestartResponse } from '../api/types';
+import type { ApiEnvelope, ForwardRule, DeviceGroup, UserSelf, RuleTargetInput, DiagnoseResponse, NodeDiagnoseStatus, DiagnoseTargetResult, SharedGroupSummary, RestartResponse } from '../api/types';
 import { MAX_RULE_CATEGORY_LEN, MIN_AUTO_RESTART_MINUTES } from '../api/types';
 import { useI18n } from '../i18n/context';
 import { useTableScroll } from '../hooks/useIsMobile';
@@ -70,6 +70,13 @@ const RULE_PAGE_SIZE_KEY = 'relaypanel_rules_page_size';
 
 type RuleTab = 'basic' | 'forward';
 
+interface OwnerInfo {
+  id: number;
+  username: string;
+  traffic_used: number;
+  traffic_limit: number;
+}
+
 /** The fields on the 基础 tab; everything else in the rule form is on 转发. */
 const BASIC_TAB_FIELDS = new Set(['name', 'category', 'owner_uid', 'listen_port', 'protocol', 'public_transport', 'forward_mode', 'device_group_in']);
 
@@ -128,7 +135,7 @@ export default function Rules() {
   // `setRules(res.data || [])` renders a database outage as "you have no
   // rules" — the one thing the list must never claim.
   const [listLoadFailed, setListLoadFailed] = useState(false);
-  const [users, setUsers] = useState<User[]>([]);
+  const [users, setUsers] = useState<OwnerInfo[]>([]);
   // v1.0.7: a regular user's own traffic quota (admins read each owner's quota
   // from `users` instead). Used to flag rules whose owner is out of traffic —
   // those rules stop forwarding even though their `paused` flag stays false.
@@ -232,14 +239,9 @@ export default function Rules() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      // v0.4.10: /admin/users is admin-only and NOT in the main Promise.all —
-      // a regular user would 403 and block the whole page load. The owner
-      // column / selector are hidden for non-admins (they only ever own their
-      // own rules), so the users list is fetched separately and only when
-      // isAdmin. A failure here leaves users empty but rules/groups still load.
-      // v0.4.20: admin can filter rules by owner_uid.
-      // Admin on own page → filter to their own rules; admin viewing another
-      // user → use filterOwnerUid; regular user → backend filters automatically.
+      // Admin on own page → filter to their own rules; a legacy owner_uid
+      // link is still honoured if present; regular users are filtered by the
+      // backend automatically.
       const ownerUid = filterOwnerUid ?? (isAdmin ? (user?.id ?? null) : null);
       const rulesUrl = ownerUid ? `/rules?owner_uid=${ownerUid}` : '/rules';
       // allSettled, not all: these are two independent reads and each one's
@@ -253,17 +255,16 @@ export default function Rules() {
       // this body is inside a useCallback, and wrapping it in try/catch/finally
       // trips react-hooks/preserve-manual-memoization.
       if (isAdmin) {
-        const [rulesRes, groupsRes, uRes] = await Promise.allSettled([
+        const [rulesRes, groupsRes] = await Promise.allSettled([
           api.get<unknown, ApiEnvelope<ForwardRule[]>>(rulesUrl),
           api.get<unknown, ApiEnvelope<DeviceGroup[]>>('/groups'),
-          api.get<unknown, ApiEnvelope<User[]>>('/admin/users'),
         ]);
         const okRules = rulesRes.status === 'fulfilled' && rulesRes.value.code === 0 ? rulesRes.value : null;
         const okGroups = groupsRes.status === 'fulfilled' && groupsRes.value.code === 0 ? groupsRes.value : null;
         if (okRules) setRules(okRules.data || []);
         if (okGroups) setGroups(okGroups.data || []);
         setListLoadFailed(!okRules || !okGroups);
-        setUsers(uRes.status === 'fulfilled' && uRes.value.code === 0 ? (uRes.value.data || []) : []);
+        setUsers(user ? [{ id: user.id, username: user.username, traffic_used: user.traffic_used, traffic_limit: user.traffic_limit }] : []);
         setSelfQuota(null);
         setSharedLoadFailed(false);
         setSharedGroups([]);
@@ -294,7 +295,7 @@ export default function Rules() {
         }
       }
     } finally { setLoading(false); }
-  }, [filterOwnerUid, isAdmin, user?.id]);
+  }, [filterOwnerUid, isAdmin, user]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -1102,10 +1103,9 @@ const IMPORT_DEFAULTS = {
       ),
     },
     {
-      // v1.2.14: no fixed width, and the buttons wrap, as on the users page.
-      // Six buttons on one line in a 260px column overflowed it: the table
-      // grew past a 1440px window, the owner column was squeezed to one
-      // letter per line, and delete went off screen. Now the column gets a
+      // v1.2.14: no fixed width, and the buttons wrap. Six buttons on one line
+      // in a 260px column overflowed the table: the owner column was squeezed
+      // to one letter per line, and delete went off screen. Now the column gets a
       // full line where there is room and folds the buttons, three to a line,
       // only where the window is narrow. The minimum is the wider English
       // half (Diagnose, Restart, Delete: 244px) — less folds it to three lines.
@@ -1159,7 +1159,7 @@ const IMPORT_DEFAULTS = {
     },
   ];
   // v0.4.10: hide the owner column for regular users — they only ever own
-  // their own rules, and /admin/users is never fetched for them (so userMap
+  // their own rules (so userMap
   // is empty and the column would show "-" everywhere).
   const columns = isAdmin ? allColumns : allColumns.filter(c => c.key !== 'owner');
 

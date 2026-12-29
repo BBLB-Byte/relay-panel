@@ -49,15 +49,6 @@ async fn main() {
 
     let db = open_database(&config).await;
 
-    // v0.4.10 PR3: seed the app_settings row from REGISTRATION_ENABLED on the
-    // very first boot. insert_settings_if_absent is a no-op once the row
-    // exists, so the env var can NEVER re-enable registration after an admin
-    // turns it off — only the admin PUT endpoint mutates the row afterwards.
-    // This runs through the Repository trait so SQLite + PG share one path.
-    db.insert_settings_if_absent(config.registration_enabled, 1, &[1])
-        .await
-        .expect("Failed to seed app settings");
-
     // Build the SPA fallback: ServeDir handles static assets, and any unknown
     // path falls back to index.html so client-side routing works.
     let public_dir = ServeDir::new(&config.public_dir)
@@ -148,7 +139,7 @@ async fn main() {
     );
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    // v1.2.12: connect info gives login/register the TCP peer for their
+    // v1.2.12: connect info gives login the TCP peer for its
     // per-IP attempt limit (api::auth_throttle).
     //
     // v1.3.8: stop cleanly on SIGTERM / Ctrl+C. In the container the panel is

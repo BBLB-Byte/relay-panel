@@ -21,14 +21,6 @@ const config = {
   telegram_enabled: true,
   telegram_chat_id: '-1001234567890',
   telegram_bot_token_set: true,
-  email_enabled: false,
-  smtp_host: '',
-  smtp_port: 465,
-  smtp_username: '',
-  smtp_password_set: false,
-  smtp_from: '',
-  smtp_to: '',
-  smtp_tls: true,
 };
 
 describe('NotifySettings', () => {

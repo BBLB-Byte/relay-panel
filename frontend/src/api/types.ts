@@ -7,29 +7,6 @@ export interface ApiEnvelope<T> {
   data: T | null;
 }
 
-export interface User {
-  id: number;
-  username: string;
-  balance: string;
-  plan_id: number | null;
-  /** v1.0.7: replaces group_id. true = user may use all device groups. */
-  all_device_groups: boolean;
-  max_rules: number;
-  /** @deprecated PLACEHOLDER — stored but never enforced. Do not surface in UI. */
-  speed_limit: number;
-  /** @deprecated PLACEHOLDER — stored but never enforced. Do not surface in UI. */
-  ip_limit: number;
-  traffic_used: number;
-  traffic_limit: number;
-  admin: boolean;
-  banned: boolean;
-  created_at: string;
-  /** v1.0.8: plan expiry ('YYYY-MM-DD HH:MM:SS' UTC, null = no expiry). */
-  plan_expire_at?: string | null;
-  /** v1.0.8: admin suspension (login allowed; forwarding gated). */
-  suspended?: boolean;
-}
-
 export interface ForwardRuleTarget {
   id: number;
   rule_id: number;
@@ -165,21 +142,13 @@ export interface NotifyConfigPublic {
   telegram_enabled: boolean;
   telegram_chat_id: string;
   telegram_bot_token_set: boolean;
-  email_enabled: boolean;
-  smtp_host: string;
-  smtp_port: number;
-  smtp_username: string;
-  smtp_password_set: boolean;
-  smtp_from: string;
-  smtp_to: string;
-  smtp_tls: boolean;
 }
 
 export interface NotifyHistoryEntry {
   id: string;
   created_at: string;
   event: 'offline' | 'offline_reminder' | 'recovery' | 'version_outdated' | 'test' | string;
-  channel: 'telegram' | 'email' | string;
+  channel: string;
   status: 'sent' | 'failed' | string;
   node_key?: string | null;
   /** The label the node has now, when it has one. */
@@ -199,64 +168,7 @@ export interface TestNotifyResult {
  *  service::notify::MIN_OFFLINE_ALERT_SECS. */
 export const MIN_OFFLINE_ALERT_SECS = 60;
 
-/** v1.2.0: a balance top-up code. `code` arrives in DISPLAY form (dashed);
- *  the backend stores it without dashes and normalizes user input, so a user
- *  may type it with or without them, in any case. */
-export interface RedeemCode {
-  id: number;
-  code: string;
-  amount: string;
-  /** "unused" | "used" | "void" */
-  status: string;
-  used_by?: number | null;
-  /** Redeemer's username, resolved server-side. Null when unused, or when the
-   *  account was deleted (used_by kept as the money-in record). */
-  used_by_username?: string | null;
-  used_at?: string | null;
-  /** null = never expires */
-  expires_at?: string | null;
-  batch_id: string;
-  remark: string;
-  created_at: string;
-}
-
-export interface ListCodesResponse {
-  items: RedeemCode[];
-  total: number;
-}
-
-/** v1.2.4: one of the caller's own redeem-code top-ups. `code` arrives already
- *  masked to the last group — the server never sends the full value here. */
-export interface MyRedeemRecord {
-  id: number;
-  code: string;
-  amount: string;
-  used_at: string | null;
-}
-
-/** v1.2.4: one site announcement. Replaces the single announcement string that
- *  used to live in the site config. */
-export interface Announcement {
-  id: number;
-  title: string;
-  content: string;
-  /** "info" | "success" | "warning" | "error". */
-  kind: string;
-  pinned: boolean;
-  published_at: string;
-  /** null = never auto-hides. */
-  expires_at: string | null;
-  author_id: number | null;
-  /** Snapshot — survives deletion of the admin who posted it. */
-  author_name: string;
-}
-
-export interface AnnouncementList {
-  items: Announcement[];
-  total: number;
-}
-
-/** v1.2.4: public site branding. No announcement/contact — those are behind
+/** v1.2.4: public site branding. Contact is behind
  *  the authenticated /user/site-notice endpoint. */
 export interface PublicSite {
   site_name: string;
@@ -294,23 +206,6 @@ export interface AuditLogResponse {
   items: AuditEntry[];
   total: number;
 }
-
-export interface CreateCodesResponse {
-  batch_id: string;
-  /** Rows actually created — a duplicate code is skipped, not fatal. */
-  created: number;
-  /** The generated codes, display form, returned once at generation time. */
-  codes: string[];
-}
-
-export interface RedeemResult {
-  amount: string;
-  balance: string;
-}
-
-/** Max codes one generation request may create. Mirrors
- *  relay_shared::models::MAX_REDEEM_BATCH. */
-export const MAX_REDEEM_BATCH = 1000;
 
 /** v1.2.0: the API's floor for a non-zero auto_restart_minutes. Mirrors
  *  relay_shared::models::MIN_AUTO_RESTART_MINUTES — the backend rejects
@@ -369,57 +264,12 @@ export interface DeviceGroup {
   port_range: string;
   fallback_group: number | null;
   config: string;
-  /** v1.0.8: traffic billing multiplier (0.1..=100, default 1.0). Users are
-   *  charged real bytes * rate; rule/user byte counters stay real. */
+  /** v1.0.8: traffic accounting multiplier (0.1..=100, default 1.0).
+   *  Rule and aggregate byte counters stay real. */
   rate: number;
   /** v1.0.7: hidden from regular users' shared views (node status / available
    *  lines). Admins are unaffected. */
   hidden?: boolean;
-  created_at: string;
-}
-
-export interface Plan {
-  id: number;
-  name: string;
-  max_rules: number;
-  traffic: number;
-  /** @deprecated PLACEHOLDER — stored but never enforced. Do not surface in UI. */
-  speed_limit: number;
-  /** @deprecated PLACEHOLDER — stored but never enforced. Do not surface in UI. */
-  ip_limit: number;
-  price: string;
-  /** v1.0.8: 'data' = traffic-quota plan, 'time' = time-limited plan. */
-  plan_type?: string;
-  /** v1.0.8: validity in days (0 = unlimited). */
-  duration_days?: number;
-  /** v1.0.8: hidden from the public list + not self-purchasable. */
-  hidden?: boolean;
-  /** v1.0.8: buying resets traffic_used to 0. */
-  reset_traffic?: boolean;
-  /** v1.0.8: free-form line shown under the plan name. */
-  description?: string;
-  /** v1.0.9: buying grants ALL inbound groups (sets all_device_groups). */
-  grant_all_groups?: boolean;
-  /** v1.0.9: device groups this plan grants on purchase (when not grant_all).
-   *  Populated by GET /admin/plans and the shop list; sent on create/update. */
-  device_group_ids?: number[];
-  /** v1.0.9: resolved names for device_group_ids (server-side). The shop shows
-   *  these directly — it can't resolve ids for groups the buyer isn't
-   *  authorized for yet (the shared-group list only returns visible groups). */
-  device_group_names?: string[];
-  /** v1.2.21: shop list only, and only on free (price 0) plans: the current
-   *  user has already claimed it. Free plans can be self-claimed once. */
-  claimed?: boolean;
-  created_at: string;
-}
-
-/** v1.0.8: a purchase order. plan_name + price are snapshots at buy time. */
-export interface Order {
-  id: number;
-  user_id: number;
-  plan_id: number | null;
-  plan_name: string;
-  price: string;
   created_at: string;
 }
 
@@ -525,19 +375,13 @@ export interface LoginResponse {
   admin: boolean;
 }
 
-/** v0.4.9: a user's view of their own account (GET /user/me). Mirrors the
- *  backend UserSelf struct — no password hash, only the fields the account
- *  page renders.
- *  v0.4.10: expanded to the full account projection — plan_id/plan_name,
- *  current_rules (owned rule count), and registered_at (renamed from
- *  created_at). must_change_password is added in PR4. */
+/** A user's view of their own account (GET /user/me). Mirrors the backend
+ *  UserSelf struct — no password hash, only the fields the account page
+ *  renders. */
 export interface UserSelf {
   id: number;
   username: string;
   admin: boolean;
-  balance: string;
-  plan_id: number | null;
-  plan_name: string | null;
   max_rules: number;
   current_rules: number;
   traffic_used: number;
@@ -546,8 +390,6 @@ export interface UserSelf {
   /** v0.4.10 PR4: when true the app redirects to the force-password-change
    *  page (only /user/me + /user/password are reachable until changed). */
   must_change_password: boolean;
-  /** v1.0.8: plan expiry (null = no expiry). */
-  plan_expire_at?: string | null;
   /** v1.0.8: admin suspension (login allowed; forwarding gated). */
   suspended?: boolean;
   /** v1.0.8: true when unrestricted (admin, or all_device_groups) — every
@@ -559,25 +401,9 @@ export interface UserSelf {
   available_groups?: string[];
 }
 
-/** v0.4.10 PR4: admin password reset body (PUT /admin/users/{id}/password). */
-export interface ResetPasswordRequest {
-  new_password: string;
-  must_change_password: boolean;
-}
-
-/** v0.4.10 PR3 / v0.4.21 PR2: public registration-status response (GET /auth/registration-status). */
-export interface RegistrationStatus {
-  enabled: boolean;
-  default_plan_id: number;
-  plans: Plan[];
+/** Public login-status response (GET /auth/status). */
+export interface AuthStatus {
   default_password_change_required: boolean;
-}
-
-/** v0.4.10 PR3 / v0.4.21 PR2: admin-managed registration settings (GET/PUT /admin/settings/registration). */
-export interface RegistrationSettings {
-  registration_enabled: boolean;
-  default_registration_plan_id: number;
-  allowed_plan_ids: number[];
 }
 
 // === v0.4.8: rule diagnosis ===  === v0.4.9: TCP-only + panel→ingress probe ===

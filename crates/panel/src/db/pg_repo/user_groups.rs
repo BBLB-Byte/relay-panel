@@ -61,10 +61,9 @@ impl DeviceGroupAuthRepository for PgRepository {
         device_group_ids: Option<&[i64]>,
     ) -> Result<u64, DbError> {
         let mut tx = self.pool.begin().await?;
-        // v1.2.12: lock the user row first, as buy_plan and clear_user_plan
-        // do. Rule writes that re-check this user's authorization lock it
-        // too, so they run entirely before this change — and get paused by
-        // it — or after it, and see it.
+        // Lock the user row first. Rule writes that re-check this user's
+        // authorization lock it too, so they run entirely before or after this
+        // change and never observe half-updated authorization state.
         sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
             .bind(user_id)
             .fetch_optional(&mut *tx)

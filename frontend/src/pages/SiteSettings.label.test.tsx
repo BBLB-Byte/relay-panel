@@ -9,7 +9,7 @@ import SiteSettings from './SiteSettings';
 
 const ok = <T,>(data: T) => ({ code: 0, message: 'ok', data });
 const site = (over: Record<string, unknown> = {}) => ({
-  site_name: 'RelayPanel', subtitle: '', contact: '', announcement: '', announcement_type: 'info',
+  site_name: 'RelayPanel', subtitle: '', contact: '',
   show_node_labels: false, ...over,
 });
 

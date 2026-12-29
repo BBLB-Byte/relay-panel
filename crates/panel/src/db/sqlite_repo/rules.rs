@@ -741,10 +741,8 @@ impl RuleRepository for SqliteRepository {
         }
         if u.paused.is_some() {
             sets.push("paused = ?");
-            // v1.0.8: an explicit paused write is always a human action (the
-            // on/off switch, batch pause/resume) — clear auto_paused so a later
-            // buy_plan re-authorization doesn't treat this rule as something IT
-            // needs to reconcile.
+            // An explicit paused write is always a human action (the on/off
+            // switch, batch pause/resume), so clear the system auto-paused mark.
             sets.push("auto_paused = 0");
         }
         // v1.2.12: columns that used to be written one call each after the
@@ -1018,18 +1016,16 @@ impl RuleRepository for SqliteRepository {
         // (warnings mode) ensures new rules satisfy the invariant at creation time;
         // the defense filter is no longer needed here and would incorrectly reject
         // valid shared-inbound rules.
-        // v1.0.8: FOUR gating conditions (banned, suspended, over-quota,
-        // expired). suspended stops forwarding WITHOUT bumping token_version
-        // (the user stays logged in). plan_expire_at is a TEXT UTC timestamp
-        // comparable lexically with datetime('now'). NULL = no expiry.
+        // Three gating conditions: banned, suspended, and over-quota.
+        // Suspension stops forwarding without bumping token_version (the user
+        // stays logged in).
         let rules: Vec<ForwardRule> = sqlx::query_as(
             "SELECT fr.* FROM forward_rules fr \
              JOIN users u ON fr.uid = u.id \
              WHERE fr.device_group_in = ? AND fr.paused = 0 \
              AND u.banned = 0 \
              AND u.suspended = 0 \
-             AND (u.admin = 1 OR u.traffic_limit = 0 OR u.traffic_used < u.traffic_limit) \
-             AND (u.admin = 1 OR u.plan_expire_at IS NULL OR u.plan_expire_at > datetime('now'))",
+             AND (u.admin = 1 OR u.traffic_limit = 0 OR u.traffic_used < u.traffic_limit)",
         )
         .bind(group_id)
         .fetch_all(&self.pool)

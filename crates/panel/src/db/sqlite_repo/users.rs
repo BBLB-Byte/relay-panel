@@ -77,69 +77,16 @@ impl UserRepository for SqliteRepository {
         Ok(row.is_some())
     }
 
-    async fn insert_user(
-        &self,
-        username: &str,
-        password_hash: &str,
-        plan_id: i64,
-    ) -> Result<(), DbError> {
-        sqlx::query("INSERT INTO users (username, password, plan_id) VALUES (?, ?, ?)")
-            .bind(username)
-            .bind(password_hash)
-            .bind(plan_id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
-    async fn insert_user_from_plan(
-        &self,
-        username: &str,
-        password_hash: &str,
-        plan_id: i64,
-    ) -> Result<u64, DbError> {
-        // Registration must not produce a user who has the plan's quota but
-        // none of that plan's line authorization. Keep the user row and its
-        // grants on one transaction: a missing plan still yields 0 rows and a
-        // failed grant insert rolls the user creation back.
-        let mut tx = self.begin_write().await?;
-        let result = sqlx::query(
-            "INSERT INTO users \
-             (username, password, plan_id, max_rules, traffic_limit, speed_limit, ip_limit, all_device_groups) \
-             SELECT ?, ?, ?, max_rules, traffic, speed_limit, ip_limit, grant_all_groups \
-             FROM plans WHERE id = ?",
+    async fn insert_user(&self, username: &str, password_hash: &str) -> Result<(), DbError> {
+        sqlx::query(
+            "INSERT INTO users (username, password, all_device_groups, max_rules, traffic_limit) \
+             VALUES (?, ?, 0, 5, 0)",
         )
         .bind(username)
         .bind(password_hash)
-        .bind(plan_id)
-        .bind(plan_id)
-        .execute(&mut *tx)
+        .execute(&self.pool)
         .await?;
-        if result.rows_affected() == 0 {
-            tx.commit().await?;
-            return Ok(0);
-        }
-
-        let (user_id,): (i64,) = sqlx::query_as("SELECT id FROM users WHERE username = ?")
-            .bind(username)
-            .fetch_one(&mut *tx)
-            .await?;
-        // An all-lines plan is represented exclusively by all_device_groups;
-        // do not retain explicit rows even if legacy plan data contains them.
-        sqlx::query(
-            "INSERT INTO user_device_groups (user_id, device_group_id) \
-             SELECT ?, pdg.device_group_id \
-             FROM plan_device_groups pdg \
-             JOIN plans p ON p.id = pdg.plan_id \
-             WHERE pdg.plan_id = ? AND p.grant_all_groups = 0",
-        )
-        .bind(user_id)
-        .bind(plan_id)
-        .execute(&mut *tx)
-        .await?;
-
-        tx.commit().await?;
-        Ok(1)
+        Ok(())
     }
 
     async fn update_password(&self, id: i64, new_hash: &str) -> Result<u64, DbError> {
@@ -165,6 +112,15 @@ impl UserRepository for SqliteRepository {
         Ok(result.rows_affected())
     }
 
+    async fn update_own_username(&self, id: i64, username: &str) -> Result<u64, DbError> {
+        let result = sqlx::query("UPDATE users SET username = ? WHERE id = ?")
+            .bind(username)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected())
+    }
+
     async fn admin_reset_password(
         &self,
         id: i64,
@@ -186,16 +142,12 @@ impl UserRepository for SqliteRepository {
     async fn update_user_fields(
         &self,
         id: i64,
-        balance: Option<&str>,
         max_rules: Option<i32>,
         traffic_limit: Option<i64>,
         banned: Option<bool>,
         suspended: Option<bool>,
     ) -> Result<u64, DbError> {
         let mut sets: Vec<&str> = Vec::new();
-        if balance.is_some() {
-            sets.push("balance = ?");
-        }
         if max_rules.is_some() {
             sets.push("max_rules = ?");
         }
@@ -223,9 +175,6 @@ impl UserRepository for SqliteRepository {
 
         let sql = format!("UPDATE users SET {} WHERE id = ?", sets.join(", "));
         let mut q = sqlx::query(&sql);
-        if let Some(v) = balance {
-            q = q.bind(v);
-        }
         if let Some(v) = max_rules {
             q = q.bind(v);
         }
@@ -242,51 +191,6 @@ impl UserRepository for SqliteRepository {
 
         let result = q.execute(&self.pool).await?;
         Ok(result.rows_affected())
-    }
-
-    async fn admin_set_user_plan_expiry(
-        &self,
-        id: i64,
-        plan_expire_at: Option<String>,
-    ) -> Result<u64, DbError> {
-        let result = sqlx::query("UPDATE users SET plan_expire_at = ? WHERE id = ? AND admin = 0")
-            .bind(plan_expire_at)
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        Ok(result.rows_affected())
-    }
-
-    async fn clear_user_plan(&self, user_id: i64) -> Result<u64, DbError> {
-        let mut tx = self.begin_write().await?;
-        // Clear plan association + revoke the all-groups flag in one UPDATE.
-        let r = sqlx::query(
-            "UPDATE users SET plan_id = NULL, plan_expire_at = NULL, all_device_groups = 0 \
-             WHERE id = ? AND admin = 0",
-        )
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-        let affected = r.rows_affected();
-        if affected == 0 {
-            // Missing user or an admin target — nothing to clear.
-            let _ = tx.rollback().await;
-            return Ok(0);
-        }
-        // Drop explicit group grants, then system-pause every active rule
-        // (auto_paused=1) since the user now has no authorized groups.
-        sqlx::query("DELETE FROM user_device_groups WHERE user_id = ?")
-            .bind(user_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query(
-            "UPDATE forward_rules SET paused = 1, auto_paused = 1 WHERE uid = ? AND paused = 0",
-        )
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(affected)
     }
 
     async fn increment_user_traffic(&self, id: i64, delta: i64) -> Result<(), DbError> {
@@ -357,14 +261,6 @@ impl UserRepository for SqliteRepository {
         }
         tx.commit().await?;
         Ok(result.rows_affected())
-    }
-
-    async fn list_users_public(&self) -> Result<Vec<crate::api::admin::UserPublic>, DbError> {
-        let users: Vec<crate::api::admin::UserPublic> =
-            sqlx::query_as("SELECT * FROM users ORDER BY id")
-                .fetch_all(&self.pool)
-                .await?;
-        Ok(users)
     }
 
     async fn count_placeholder_admin_password(&self) -> Result<i64, DbError> {

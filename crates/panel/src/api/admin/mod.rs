@@ -6,67 +6,22 @@ mod groups;
 mod latency;
 mod nodes;
 mod password;
-mod plans;
 mod profiles;
 mod rules;
-mod settings;
-mod shop;
-mod users;
 
 pub use groups::*;
 pub use latency::*;
 pub use password::*;
-pub use plans::*;
 pub use profiles::*;
 pub use rules::*;
-pub use settings::*;
-pub use shop::*;
-pub use users::*;
 
-/// A user WITHOUT the password hash — for API responses. Never expose the
-/// password hash via any endpoint; use this struct instead of `User` in list
-/// responses. Deriving FromRow + listing every non-password column means
-/// SELECT * also works (the password column is just ignored).
-#[derive(Debug, Serialize, sqlx::FromRow)]
-pub struct UserPublic {
-    pub id: i64,
-    pub username: String,
-    pub balance: String,
-    pub plan_id: Option<i64>,
-    /// v1.0.7: replaces group_id. true = user may use all device groups.
-    pub all_device_groups: bool,
-    pub max_rules: i32,
-    pub speed_limit: i32,
-    pub ip_limit: i32,
-    pub traffic_used: i64,
-    pub traffic_limit: i64,
-    pub admin: bool,
-    pub banned: bool,
-    pub created_at: String,
-    /// v1.0.8: plan expiry (NULL = no expiry).
-    #[serde(default)]
-    pub plan_expire_at: Option<String>,
-    /// v1.0.8: admin suspension.
-    #[serde(default)]
-    pub suspended: bool,
-}
-
-/// A user's view of THEIR OWN account (GET /user/me). Same non-password fields
-/// as [`UserPublic`] — the password hash is never exposed by any endpoint.
-/// Kept as a distinct type (rather than reusing UserPublic) so the "self" view
-/// is explicit in the response and can diverge later (e.g. hide admin/banned
-/// from a non-admin's own view, or add email) without touching the admin list
-/// projection.
+/// A user's view of THEIR OWN account (GET /user/me). The password hash is
+/// never exposed by any endpoint.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct UserSelf {
     pub id: i64,
     pub username: String,
     pub admin: bool,
-    pub balance: String,
-    /// v0.4.10: the user's plan (NULL if unset). plan_name is its human-readable
-    /// label, resolved via a separate lookup (no plan → plan_name NULL too).
-    pub plan_id: Option<i64>,
-    pub plan_name: Option<String>,
     pub max_rules: i32,
     /// v0.4.10: how many rules the user currently owns (for the account center's
     /// "current / limit" display). Counted live via count_by_uid.
@@ -80,9 +35,6 @@ pub struct UserSelf {
     /// change page (the user can only reach /user/me + /user/password until
     /// they change it). The DB column is the source of truth.
     pub must_change_password: bool,
-    /// v1.0.8: plan expiry (NULL = no expiry).
-    #[serde(default)]
-    pub plan_expire_at: Option<String>,
     /// v1.0.8: admin suspension (login allowed; forwarding gated).
     #[serde(default)]
     pub suspended: bool,
@@ -111,14 +63,13 @@ fn err<T: Serialize, S: Into<String>>(code: i32, msg: S) -> ApiResponse<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::{change_password, reset_user_password, ResetPasswordRequest};
     use super::{
-        create_group, create_rule, create_user, delete_group, delete_rule, delete_user, err,
-        get_me, get_registration_settings, list_groups, list_rules, reset_rule_traffic,
-        reset_user_traffic, update_group, update_registration_settings, update_rule, update_user,
-        ApiResponse, ChangePasswordRequest, CreateUserRequest, ListRulesQuery,
+        change_password, change_username, ApiResponse, ChangePasswordRequest, ChangeUsernameRequest,
     };
-    use crate::api::auth::{register, registration_status};
+    use super::{
+        create_group, create_rule, delete_group, delete_rule, err, get_me, list_groups, list_rules,
+        reset_rule_traffic, update_group, update_rule, ListRulesQuery,
+    };
     use crate::api::middleware::{AdminOnly, AuthUser};
     use crate::api::system::ReleaseCache;
     use crate::api::ws::NodeConnections;
@@ -131,8 +82,7 @@ mod tests {
     use axum::Json;
     use relay_shared::protocol::{
         CreateGroupRequest, CreateRuleRequest, GroupType, Protocol, PublicTransport,
-        RegisterRequest, RegistrationSettingsRequest, UpdateGroupRequest, UpdateRuleRequest,
-        UpdateUserRequest,
+        UpdateGroupRequest, UpdateRuleRequest,
     };
     use sqlx::sqlite::SqlitePoolOptions;
     use sqlx::SqlitePool;
@@ -157,7 +107,6 @@ mod tests {
                 jwt_secret: "test-secret".into(),
                 public_dir: "public".into(),
                 public_panel_url: String::new(),
-                registration_enabled: false,
                 cors_origins: vec![],
                 geoip_enabled: false,
                 geoip_cache_ttl: 604_800,
@@ -179,8 +128,8 @@ mod tests {
         // "unassigned = cannot forward" default. Permission-specific tests
         // override this via assign_user_groups().
         sqlx::query(
-            "INSERT INTO users (id, username, password, admin, all_device_groups, balance, max_rules, traffic_used, traffic_limit, banned) \
-             VALUES (?, ?, ?, ?, 1, '0', 5, 0, 0, 0)",
+            "INSERT INTO users (id, username, password, admin, all_device_groups, max_rules, traffic_used, traffic_limit, banned) \
+             VALUES (?, ?, ?, ?, 1, 5, 0, 0, 0)",
         )
         .bind(id)
         .bind(username)
@@ -245,329 +194,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn update_user_edits_allowed_fields_and_preserves_password_and_admin_role() {
-        let (state, pool) = test_state().await;
-        let original_hash = add_user(&pool, 2, "alice", false).await;
-
-        let Json(resp) = update_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(UpdateUserRequest {
-                balance: Some("12.34".into()),
-                max_rules: Some(42),
-                traffic_limit: Some(1024),
-                banned: Some(true),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "update should succeed: {}", resp.message);
-
-        let row: (String, i32, i64, bool, String, bool) = sqlx::query_as(
-            "SELECT balance, max_rules, traffic_limit, banned, password, admin FROM users WHERE id = 2",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert_eq!(row.0, "12.34");
-        assert_eq!(row.1, 42);
-        assert_eq!(row.2, 1024);
-        assert!(row.3);
-        assert_eq!(row.4, original_hash, "admin edit must not touch password");
-        assert!(!row.5, "admin edit must not grant admin role");
-    }
-
-    /// v0.3.5: balance is strictly validated (non-negative decimal, ≤ 2 fraction
-    /// digits, ≤ 9999999999.99). Invalid input must be rejected BEFORE any DB
-    /// write — the schema has no CHECK constraint yet, so this is the only
-    /// guard. The handler must (a) reject obvious garbage, (b) reject negatives
-    /// and oversize values, (c) reject NaN / exponent / locale strings, and
-    /// (d) canonicalise the value that is stored.
-    #[tokio::test]
-    async fn update_user_rejects_invalid_balances_and_canonicalises_valid_ones() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-
-        // The list is intentionally heterogeneous: each negative case proves a
-        // different rule. The valid case at the end proves canonicalisation
-        // (input has extra leading zeros + a 1-digit fraction, expected output
-        // is the canonical 2-digit-fraction form).
-        let cases: &[(&str, bool)] = &[
-            ("", false),
-            ("-1", false),
-            ("-0.01", false),
-            ("+1", false),
-            ("1e3", false),
-            ("NaN", false),
-            ("Infinity", false),
-            ("abc", false),
-            ("1,000.00", false),
-            ("12.345", false),
-            ("10000000000", false),
-            ("0", true),
-            ("0012.30", true),
-        ];
-        for (input, should_succeed) in cases {
-            let Json(resp) = update_user(
-                AdminOnly { user_id: 1 },
-                State(state.clone()),
-                Path(2),
-                Json(UpdateUserRequest {
-                    balance: Some((*input).into()),
-                    ..Default::default()
-                }),
-            )
-            .await;
-            assert_eq!(
-                resp.code == 0,
-                *should_succeed,
-                "balance {input:?}: expected succeed={should_succeed}, got code={} msg={}",
-                resp.code,
-                resp.message
-            );
-            if !should_succeed {
-                assert_eq!(
-                    resp.code, 400,
-                    "rejection should be a 400, got {} (msg={})",
-                    resp.code, resp.message
-                );
-            }
-        }
-
-        // After the run the row should hold the canonical form (last successful
-        // input was "0012.30"). Verify nothing about the user row leaked from
-        // the rejected cases.
-        let (balance,): (String,) = sqlx::query_as("SELECT balance FROM users WHERE id = 2")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(balance, "12.30", "balance must be canonicalised in storage");
-    }
-
-    #[tokio::test]
-    async fn reset_user_traffic_zeros_user_and_owned_rules_only() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-        add_user(&pool, 3, "bob", false).await;
-        add_group(&pool, 20, 2, "alice-in").await;
-        add_group(&pool, 30, 3, "bob-in").await;
-        sqlx::query("UPDATE users SET traffic_used = 111 WHERE id = 2")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("UPDATE users SET traffic_used = 222 WHERE id = 3")
-            .execute(&pool)
-            .await
-            .unwrap();
-        add_rule(&pool, 200, 2, 20, 12000, 333).await;
-        add_rule(&pool, 201, 2, 20, 12001, 444).await;
-        add_rule(&pool, 300, 3, 30, 13000, 555).await;
-
-        let Json(resp) =
-            reset_user_traffic(AdminOnly { user_id: 1 }, State(state.clone()), Path(2)).await;
-        assert_eq!(resp.code, 0, "reset should succeed: {}", resp.message);
-
-        let user2: (i64,) = sqlx::query_as("SELECT traffic_used FROM users WHERE id = 2")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let user3: (i64,) = sqlx::query_as("SELECT traffic_used FROM users WHERE id = 3")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let sum2: (i64,) =
-            sqlx::query_as("SELECT SUM(traffic_used) FROM forward_rules WHERE uid = 2")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        let sum3: (i64,) =
-            sqlx::query_as("SELECT SUM(traffic_used) FROM forward_rules WHERE uid = 3")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(user2.0, 0);
-        assert_eq!(sum2.0, 0);
-        assert_eq!(user3.0, 222, "other user total must be untouched");
-        assert_eq!(sum3.0, 555, "other user's rules must be untouched");
-    }
-
-    #[tokio::test]
-    async fn delete_user_refuses_admin_without_deleting_admin_resources() {
-        let (state, pool) = test_state().await;
-        add_group(&pool, 10, 1, "admin-in").await;
-        add_rule(&pool, 100, 1, 10, 11000, 999).await;
-
-        let Json(resp) = delete_user(AdminOnly { user_id: 1 }, State(state.clone()), Path(1)).await;
-        assert_eq!(resp.code, 404);
-
-        let user_exists: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE id = 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        let group_exists: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM device_groups WHERE id = 10")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        let rule_exists: (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM forward_rules WHERE id = 100")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(user_exists.0, 1);
-        assert_eq!(group_exists.0, 1, "admin group must remain");
-        assert_eq!(rule_exists.0, 1, "admin rule must remain");
-    }
-
-    #[tokio::test]
-    async fn create_user_makes_non_admin_and_rejects_duplicates_and_bad_input() {
-        let (state, pool) = test_state().await;
-
-        // Happy path: creates a regular (non-admin) user.
-        let Json(ok) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "bob".into(),
-                password: "secret123".into(),
-            }),
-        )
-        .await;
-        assert_eq!(ok.code, 0, "create should succeed: {}", ok.message);
-
-        // v0.4.10: an admin-created user must inherit the default plan's quota
-        // (plan 1 = 'free': max_rules=5, traffic=107374182400) atomically, the
-        // same as self-registration — NOT a bare insert with schema defaults.
-        let row: (i64, bool, Option<i64>, i64, i64) = sqlx::query_as(
-            "SELECT id, admin, plan_id, max_rules, traffic_limit FROM users WHERE username = 'bob'",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        assert!(!row.1, "created user must be NON-admin");
-        assert_eq!(row.2, Some(1), "created user must be attached to plan 1");
-        assert_eq!(row.3, 5, "max_rules must be inherited from plan 1");
-        assert_eq!(
-            row.4, 107374182400,
-            "traffic_limit must be inherited from plan 1"
-        );
-
-        // v1.3.8: with plan 1 deleted, the user lands on the registration
-        // default plan instead of failing.
-        sqlx::query(
-            "INSERT INTO plans (id, name, max_rules, traffic, speed_limit, ip_limit, price)              VALUES (7, 'starter', 9, 1000, 0, 0, 0)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        state
-            .db
-            .set_registration_settings(false, 7, &[7])
-            .await
-            .unwrap();
-        sqlx::query("UPDATE users SET plan_id = 7 WHERE plan_id = 1")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("DELETE FROM plans WHERE id = 1")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let Json(fallback) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "carol".into(),
-                password: "secret123".into(),
-            }),
-        )
-        .await;
-        assert_eq!(fallback.code, 0, "plan 1 gone: {}", fallback.message);
-        let carol: (Option<i64>, i64) =
-            sqlx::query_as("SELECT plan_id, max_rules FROM users WHERE username = 'carol'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(
-            carol,
-            (Some(7), 9),
-            "falls back to the registration default plan"
-        );
-
-        // Duplicate username → 409.
-        let Json(dup) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "bob".into(),
-                password: "secret123".into(),
-            }),
-        )
-        .await;
-        assert_eq!(dup.code, 409);
-
-        // v0.4.10: unified password policy is 8..=72 UTF-8 bytes (matches
-        // register / change / admin-reset). 7 bytes is the just-too-short
-        // boundary → 400; the old policy (>=6) would have wrongly accepted it.
-        let Json(short) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "carol".into(),
-                password: "1234567".into(), // 7 bytes
-            }),
-        )
-        .await;
-        assert_eq!(short.code, 400, "7-byte password must be rejected");
-
-        // Exactly 8 bytes is the lower bound → accepted.
-        let Json(min_ok) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "dave".into(),
-                password: "12345678".into(), // 8 bytes
-            }),
-        )
-        .await;
-        assert_eq!(
-            min_ok.code, 0,
-            "8-byte password must be accepted: {}",
-            min_ok.message
-        );
-
-        // 73 bytes exceeds the bcrypt 72-byte limit → 400.
-        let Json(long) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "erin".into(),
-                password: "a".repeat(73),
-            }),
-        )
-        .await;
-        assert_eq!(long.code, 400, "73-byte password must be rejected");
-
-        // Invalid username → 400.
-        let Json(bad) = create_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(CreateUserRequest {
-                username: "bad name!".into(),
-                password: "secret123".into(),
-            }),
-        )
-        .await;
-        assert_eq!(bad.code, 400);
-    }
-
-    #[tokio::test]
     async fn change_password_requires_current_password_and_updates_only_password() {
         let (state, pool) = test_state().await;
         let old_password = "old-password-2";
         let old_hash = bcrypt::hash(old_password, 4).unwrap();
-        sqlx::query("INSERT INTO users (id, username, password, admin, balance) VALUES (2, 'alice', ?, 0, '77')")
+        sqlx::query("INSERT INTO users (id, username, password, admin, max_rules) VALUES (2, 'alice', ?, 0, 7)")
             .bind(&old_hash)
             .execute(&pool)
             .await
@@ -601,13 +232,13 @@ mod tests {
         .await;
         assert_eq!(ok.code, 0, "password change should succeed: {}", ok.message);
 
-        let row: (String, String) =
-            sqlx::query_as("SELECT password, balance FROM users WHERE id = 2")
+        let row: (String, i64) =
+            sqlx::query_as("SELECT password, max_rules FROM users WHERE id = 2")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
         assert!(bcrypt::verify("new-password", &row.0).unwrap());
-        assert_eq!(row.1, "77", "non-password fields must be untouched");
+        assert_eq!(row.1, 7, "non-password fields must be untouched");
     }
 
     // ── rule/group 404 + no-spurious-broadcast (v0.3.6) ──
@@ -1062,8 +693,7 @@ mod tests {
     /// carry branding only. The support contact is for this operator's users,
     /// not for anyone who can reach the port.
     ///
-    /// (The announcement used to be checked here too. It moved to its own table
-    /// in v1.2.4 and is served by an authenticated endpoint of its own.)
+    /// Contact stays on the authenticated endpoint of its own.
     #[tokio::test]
     async fn public_site_endpoint_exposes_branding_but_not_the_contact() {
         let (state, _pool) = test_state().await;
@@ -1073,8 +703,6 @@ mod tests {
             Json(crate::api::site::UpdateSiteRequest {
                 site_name: "我的中转".into(),
                 subtitle: "私有部署".into(),
-                announcement: String::new(),
-                announcement_type: "info".into(),
                 contact: "tg:@someone".into(),
                 show_node_labels: false,
             }),
@@ -1176,10 +804,10 @@ mod tests {
     async fn get_me_returns_own_info_without_password() {
         let (state, pool) = test_state().await;
         add_user(&pool, 2, "alice", false).await;
-        // Give alice a distinguishable balance/limits/traffic so we can assert
-        // the right row came back.
+        // Give alice distinguishable quota/traffic so we can assert the right
+        // row came back.
         sqlx::query(
-            "UPDATE users SET balance='12.50', max_rules=7, traffic_used=1024, \
+            "UPDATE users SET max_rules=7, traffic_used=1024, \
              traffic_limit=1048576 WHERE id=2",
         )
         .execute(&pool)
@@ -1198,15 +826,10 @@ mod tests {
         let me = resp.data.expect("data present");
         assert_eq!(me.id, 2);
         assert_eq!(me.username, "alice");
-        assert_eq!(me.balance, "12.50");
         assert_eq!(me.max_rules, 7);
         assert_eq!(me.traffic_used, 1024);
         assert_eq!(me.traffic_limit, 1_048_576);
         assert!(!me.admin);
-        // v0.4.10: account projection fields. add_user leaves plan_id NULL and
-        // creates no rules, so plan_name is None and current_rules is 0.
-        assert_eq!(me.plan_id, None);
-        assert_eq!(me.plan_name, None);
         assert_eq!(me.current_rules, 0);
         assert!(
             !me.registered_at.is_empty(),
@@ -1231,66 +854,6 @@ mod tests {
             serialized.contains("registered_at"),
             "JSON must use registered_at key: {serialized}"
         );
-    }
-
-    /// v0.4.10: when the user has a plan_id set, plan_name is resolved from
-    /// the plans table (plan_id=1 is the seeded 'free' plan).
-    #[tokio::test]
-    async fn get_me_includes_plan_name_when_plan_set() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-        sqlx::query("UPDATE users SET plan_id = 1 WHERE id = 2")
-            .execute(&pool)
-            .await
-            .unwrap();
-
-        let Json(resp) = get_me(
-            AuthUser {
-                user_id: 2,
-                admin: false,
-            },
-            State(state.clone()),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-        let me = resp.data.unwrap();
-        assert_eq!(me.plan_id, Some(1));
-        assert_eq!(me.plan_name.as_deref(), Some("free"));
-    }
-
-    /// v0.4.10: a plan_id pointing at a non-existent plan yields plan_name
-    /// None (defensive — FK should prevent this, but the projection must not
-    /// panic or 500 on a dangling reference).
-    #[tokio::test]
-    async fn get_me_plan_name_none_when_plan_missing() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-        // Force a dangling plan_id (FK off so SQLite accepts it).
-        sqlx::query("PRAGMA foreign_keys = OFF")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("UPDATE users SET plan_id = 999 WHERE id = 2")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("PRAGMA foreign_keys = ON")
-            .execute(&pool)
-            .await
-            .unwrap();
-
-        let Json(resp) = get_me(
-            AuthUser {
-                user_id: 2,
-                admin: false,
-            },
-            State(state.clone()),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-        let me = resp.data.unwrap();
-        assert_eq!(me.plan_id, Some(999));
-        assert_eq!(me.plan_name, None, "missing plan must yield plan_name None");
     }
 
     /// v0.4.10: current_rules reflects the user's actual forward_rules count.
@@ -1358,6 +921,84 @@ mod tests {
     // see/modify their own rules + groups; another user's (or a non-existent)
     // resource is a uniform 404; a forged owner_uid is ignored; an admin keeps
     // unscoped access.
+
+    #[tokio::test]
+    async fn change_username_updates_only_current_user() {
+        let (state, pool) = test_state().await;
+        add_user(&pool, 2, "alice", false).await;
+        add_user(&pool, 3, "bob", false).await;
+
+        let Json(resp) = change_username(
+            auth(2, false),
+            State(state.clone()),
+            Json(ChangeUsernameRequest {
+                username: "  alice_new  ".into(),
+            }),
+        )
+        .await;
+        assert_eq!(resp.code, 0, "{}", resp.message);
+
+        let (name2,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = 2")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let (name3,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = 3")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(name2, "alice_new");
+        assert_eq!(name3, "bob");
+        assert!(state.db.find_by_username("alice").await.unwrap().is_none());
+        assert!(state
+            .db
+            .find_by_username("alice_new")
+            .await
+            .unwrap()
+            .is_some());
+    }
+
+    #[tokio::test]
+    async fn change_username_rejects_duplicates_and_invalid_input() {
+        let (state, pool) = test_state().await;
+        add_user(&pool, 2, "alice", false).await;
+        add_user(&pool, 3, "bob", false).await;
+
+        let Json(dup) = change_username(
+            auth(2, false),
+            State(state.clone()),
+            Json(ChangeUsernameRequest {
+                username: "bob".into(),
+            }),
+        )
+        .await;
+        assert_eq!(dup.code, 409, "{}", dup.message);
+
+        let Json(invalid) = change_username(
+            auth(2, false),
+            State(state.clone()),
+            Json(ChangeUsernameRequest {
+                username: "bad-name".into(),
+            }),
+        )
+        .await;
+        assert_eq!(invalid.code, 400, "{}", invalid.message);
+
+        let Json(missing) = change_username(
+            auth(999, false),
+            State(state.clone()),
+            Json(ChangeUsernameRequest {
+                username: "nobody".into(),
+            }),
+        )
+        .await;
+        assert_eq!(missing.code, 404, "{}", missing.message);
+
+        let (name2,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = 2")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(name2, "alice");
+    }
 
     fn auth(user_id: i64, admin: bool) -> AuthUser {
         AuthUser { user_id, admin }
@@ -1943,114 +1584,6 @@ mod tests {
         assert_eq!(deny.code, 403, "empty authorization must deny, not allow");
     }
 
-    /// REGRESSION: removing a device group from a user's authorization pauses
-    /// the user's existing rules on that group (kept, not deleted).
-    #[tokio::test]
-    async fn changing_user_group_pauses_unauthorized_rules() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-        add_group(&pool, 1, 1, "admin-in-1").await;
-        add_group(&pool, 2, 1, "admin-in-2").await;
-        // Alice initially authorized for both groups.
-        assign_user_groups(&pool, 2, &[1, 2]).await;
-        // Alice has a rule on group 2.
-        add_rule(&pool, 100, 2, 2, 20002, 0).await;
-
-        // Re-assign Alice to ONLY group 1 (group 2 no longer authorized).
-        let Json(resp) = update_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(UpdateUserRequest {
-                device_group_ids: Some(vec![1]),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-
-        // Rule 100 (on group 2) must now be paused, NOT deleted.
-        let row: (i64, bool) =
-            sqlx::query_as("SELECT id, paused FROM forward_rules WHERE id = 100")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(row.1, "rule on now-unauthorized group must be paused");
-    }
-
-    /// REGRESSION (review round 2): flipping a user from all_device_groups=true
-    /// to false must pause their rules on groups that are no longer authorized.
-    #[tokio::test]
-    async fn flipping_user_to_restricted_pauses_unauthorized_rules() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-        add_group(&pool, 1, 1, "admin-in-1").await;
-        add_group(&pool, 2, 1, "admin-in-2").await;
-        // Alice initially may use ALL device groups.
-        sqlx::query("UPDATE users SET all_device_groups = 1 WHERE id = 2")
-            .execute(&pool)
-            .await
-            .unwrap();
-        // Alice has a rule on group 2 (allowed while all_device_groups=true).
-        add_rule(&pool, 100, 2, 2, 20002, 0).await;
-
-        // Admin flips Alice to restricted (all_device_groups=false). With no
-        // explicit assignments, ALL of her rules become unauthorized → paused.
-        let Json(resp) = update_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(UpdateUserRequest {
-                all_device_groups: Some(false),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-
-        let row: (i64, bool) =
-            sqlx::query_as("SELECT id, paused FROM forward_rules WHERE id = 100")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(
-            row.1,
-            "rule must be paused after user flipped to restricted (all_device_groups=false)"
-        );
-    }
-
-    /// REGRESSION: updating the device-group authorization together with
-    /// balance/quota must apply ALL fields (the bug early-returned, dropping the
-    /// rest).
-    #[tokio::test]
-    async fn update_user_applies_authz_and_other_fields_together() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-
-        let Json(resp) = update_user(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(UpdateUserRequest {
-                all_device_groups: Some(true),
-                max_rules: Some(99),
-                balance: Some("50.00".into()),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-
-        let row: (bool, i64, String) =
-            sqlx::query_as("SELECT all_device_groups, max_rules, balance FROM users WHERE id = 2")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(row.0, "all_device_groups must be set");
-        assert_eq!(row.1, 99, "max_rules must ALSO be applied (not dropped)");
-        assert_eq!(row.2, "50.00", "balance must ALSO be applied (not dropped)");
-    }
-
     /// v0.4.12 PR1: a regular user's OWN historical inbound group is NOT a valid
     /// rule entry — only admin-owned 'in' groups are. (Device groups are
     /// admin-managed shared infrastructure.)
@@ -2554,565 +2087,9 @@ mod tests {
         }
     }
 
-    // ── v0.4.10 PR3: registration + settings handler tests ──
-
-    /// registration_status returns enabled=false on an unseeded DB (safe default).
-    #[tokio::test]
-    async fn registration_status_returns_false_when_unseeded() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = registration_status(State(state.clone())).await;
-        assert_eq!(resp.code, 0);
-        assert!(
-            !resp.data.unwrap().enabled,
-            "unseeded DB must report registration disabled"
-        );
-    }
-
-    /// registration_status reflects the DB row once seeded.
-    #[tokio::test]
-    async fn registration_status_reflects_db_setting() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-
-        let Json(resp) = registration_status(State(state.clone())).await;
-        assert_eq!(resp.code, 0);
-        assert!(resp.data.unwrap().enabled);
-    }
-
-    /// register returns 403 when registration is disabled (unseeded → false).
-    #[tokio::test]
-    async fn register_rejects_when_disabled() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = register(
-            State(state.clone()),
-            None,
-            HeaderMap::new(),
-            Json(RegisterRequest {
-                username: "newuser".into(),
-                password: "validpass1".into(),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 403, "{}", resp.message);
-    }
-
-    /// register rejects a password shorter than 8 bytes.
-    #[tokio::test]
-    async fn register_rejects_short_password() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-
-        let Json(resp) = register(
-            State(state.clone()),
-            None,
-            HeaderMap::new(),
-            Json(RegisterRequest {
-                username: "newuser".into(),
-                password: "short".into(), // 5 bytes
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "{}", resp.message);
-    }
-
-    /// register rejects a password longer than 72 bytes (bcrypt boundary).
-    #[tokio::test]
-    async fn register_rejects_long_password() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-
-        let Json(resp) = register(
-            State(state.clone()),
-            None,
-            HeaderMap::new(),
-            Json(RegisterRequest {
-                username: "newuser".into(),
-                password: "x".repeat(73),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "{}", resp.message);
-    }
-
-    /// register rejects a password where the UTF-8 byte length exceeds 72 even
-    /// though the character count is small (e.g. multibyte CJK / emoji).
-    #[tokio::test]
-    async fn register_rejects_multibyte_password_exceeding_byte_limit() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-        // 25 × '中' = 25 chars but 75 UTF-8 bytes (> 72).
-        let pw = "中".repeat(25);
-        assert_eq!(pw.len(), 75);
-
-        let Json(resp) = register(
-            State(state.clone()),
-            None,
-            HeaderMap::new(),
-            Json(RegisterRequest {
-                username: "newuser".into(),
-                password: pw,
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(
-            resp.code, 400,
-            "multibyte password over 72 bytes must be rejected"
-        );
-    }
-
-    /// A successful registration inherits the plan's quota fields atomically.
-    #[tokio::test]
-    async fn register_inherits_plan_quota() {
-        let (state, pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-
-        let Json(resp) = register(
-            State(state.clone()),
-            None,
-            HeaderMap::new(),
-            Json(RegisterRequest {
-                username: "alice".into(),
-                password: "validpass1".into(),
-                ..Default::default()
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-
-        // The seeded 'free' plan is max_rules=5, traffic=107374182400.
-        let user: relay_shared::models::User =
-            sqlx::query_as("SELECT * FROM users WHERE username = 'alice'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(user.plan_id, Some(1));
-        assert_eq!(
-            user.max_rules, 5,
-            "max_rules must be inherited from the plan"
-        );
-        assert_eq!(
-            user.traffic_limit, 107374182400,
-            "traffic_limit must be inherited from plan.traffic"
-        );
-        assert!(!user.admin, "registered users are never admins");
-    }
-
-    /// register returns 409 on a duplicate username (UNIQUE constraint).
-    #[tokio::test]
-    async fn register_rejects_duplicate_username() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-
-        let req = RegisterRequest {
-            username: "alice".into(),
-            password: "validpass1".into(),
-            ..Default::default()
-        };
-        let Json(r1) = register(
-            State(state.clone()),
-            None,
-            HeaderMap::new(),
-            Json(req.clone()),
-        )
-        .await;
-        assert_eq!(r1.code, 0);
-        let Json(r2) = register(State(state.clone()), None, HeaderMap::new(), Json(req)).await;
-        assert_eq!(r2.code, 409, "duplicate username must yield 409");
-    }
-
-    /// admin update_registration_settings rejects a non-existent default plan.
-    #[tokio::test]
-    async fn admin_update_settings_rejects_missing_plan() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 999, // does not exist
-                allowed_plan_ids: vec![999],
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "{}", resp.message);
-    }
-
-    /// admin update_registration_settings persists a valid config and the
-    /// subsequent registration_status reflects it.
-    #[tokio::test]
-    async fn admin_update_settings_persists_and_takes_effect() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 1,
-                allowed_plan_ids: vec![1],
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-        let data = resp.data.unwrap();
-        assert!(data.registration_enabled);
-        assert_eq!(data.default_registration_plan_id, 1);
-
-        // registration_status now reports enabled=true.
-        let Json(status) = registration_status(State(state.clone())).await;
-        assert!(status.data.unwrap().enabled);
-    }
-
-    /// admin get_registration_settings returns safe defaults on an unseeded DB.
-    #[tokio::test]
-    async fn admin_get_settings_returns_defaults_when_unseeded() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) =
-            get_registration_settings(AdminOnly { user_id: 1 }, State(state.clone())).await;
-        assert_eq!(resp.code, 0);
-        let data = resp.data.unwrap();
-        assert!(!data.registration_enabled);
-        assert_eq!(data.default_registration_plan_id, 1);
-        assert_eq!(data.allowed_plan_ids, vec![1]);
-    }
-
-    // ── v0.4.21 PR2: registration multi-plan settings ──
-
-    /// update_registration_settings persists allowed_plan_ids and the updated
-    /// registration_status reflects the plan list.
-    #[tokio::test]
-    async fn admin_update_settings_with_allowed_plans() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 1,
-                allowed_plan_ids: vec![1],
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-        let data = resp.data.unwrap();
-        assert!(data.registration_enabled);
-        assert_eq!(data.default_registration_plan_id, 1);
-        assert_eq!(data.allowed_plan_ids, vec![1]);
-
-        // registration_status now returns plans.
-        let Json(status) = registration_status(State(state.clone())).await;
-        let s = status.data.unwrap();
-        assert!(s.enabled);
-        assert_eq!(s.default_plan_id, 1);
-        assert_eq!(s.plans.len(), 1);
-        assert_eq!(s.plans[0].id, 1);
-    }
-
-    /// registration_status only returns plans that are in allowed_plan_ids.
-    #[tokio::test]
-    async fn registration_status_only_returns_allowed_plans() {
-        let (state, _pool) = test_state().await;
-        // There's only plan 1 seeded, but we can still verify filtering works:
-        // allowed_plan_ids=[], but the service rejects empty. Instead, use an
-        // id that doesn't exist alongside plan 1.
-        // Plan 1 exists; plan 999 does not. allowed=[1] should only return [1].
-        let Json(_resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 1,
-                allowed_plan_ids: vec![1],
-            }),
-        )
-        .await;
-        let Json(status) = registration_status(State(state.clone())).await;
-        let s = status.data.unwrap();
-        // Only plan 1 is in the allowed list and exists.
-        assert_eq!(s.plans.len(), 1);
-        assert_eq!(s.plans[0].id, 1);
-    }
-
-    /// register with a plan_id that is in the allowed list succeeds.
-    #[tokio::test]
-    async fn register_with_valid_plan_id_succeeds() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-        let req = RegisterRequest {
-            username: "planuser".into(),
-            password: "validpass1".into(),
-            plan_id: Some(1),
-        };
-        let Json(resp) = register(State(state.clone()), None, HeaderMap::new(), Json(req)).await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-    }
-
-    /// register with a plan_id NOT in the allowed list returns 400.
-    #[tokio::test]
-    async fn register_with_disallowed_plan_id_fails() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-        let req = RegisterRequest {
-            username: "badplan".into(),
-            password: "validpass1".into(),
-            plan_id: Some(999),
-        };
-        let Json(resp) = register(State(state.clone()), None, HeaderMap::new(), Json(req)).await;
-        assert_eq!(resp.code, 400, "must reject plan not in allowed list");
-    }
-
-    /// register without plan_id uses the default plan.
-    #[tokio::test]
-    async fn register_without_plan_id_uses_default() {
-        let (state, _pool) = test_state().await;
-        state
-            .db
-            .set_registration_settings(true, 1, &[1])
-            .await
-            .unwrap();
-        let req = RegisterRequest {
-            username: "defplan".into(),
-            password: "validpass1".into(),
-            ..Default::default()
-        };
-        let Json(resp) = register(State(state.clone()), None, HeaderMap::new(), Json(req)).await;
-        assert_eq!(resp.code, 0, "should use default plan_id=1");
-    }
-
-    /// update_registration_settings rejects empty allowed_plan_ids.
-    #[tokio::test]
-    async fn admin_update_settings_rejects_empty_allowed() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 1,
-                allowed_plan_ids: vec![],
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "empty allowed_plan_ids must be rejected");
-    }
-
-    /// update_registration_settings rejects default_plan_id not in allowed.
-    #[tokio::test]
-    async fn admin_update_settings_rejects_default_not_in_allowed() {
-        let (state, _pool) = test_state().await;
-        // Plan 1 exists; use it as the only allowed, but set default=999.
-        let Json(resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 999,
-                allowed_plan_ids: vec![1],
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "default not in allowed must be rejected");
-    }
-
-    /// update_registration_settings rejects a non-existent plan in allowed.
-    #[tokio::test]
-    async fn admin_update_settings_rejects_nonexistent_allowed_plan() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = update_registration_settings(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Json(RegistrationSettingsRequest {
-                enabled: true,
-                default_plan_id: 1,
-                allowed_plan_ids: vec![1, 999],
-            }),
-        )
-        .await;
-        assert_eq!(
-            resp.code, 400,
-            "non-existent plan in allowed_plan_ids must be rejected"
-        );
-    }
-
-    /// v0.4.21 PR2: registration_status returns only plans in the allowed list
-    /// when the DB has multiple plans. Constructs real multi-plan data.
-    #[tokio::test]
-    async fn registration_status_filters_multi_plan() {
-        let (state, pool) = test_state().await;
-        // Insert a second plan with different quota.
-        sqlx::query(
-            "INSERT INTO plans (id, name, max_rules, traffic, speed_limit, ip_limit, price) \
-             VALUES (2, 'premium', 10, 0, 0, 5, '9.99')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        // Set allowed=[1,2] — registration_status should return both.
-        state
-            .db
-            .set_registration_settings(true, 1, &[1, 2])
-            .await
-            .unwrap();
-        let Json(status) = registration_status(State(state.clone())).await;
-        let s = status.data.unwrap();
-        assert_eq!(s.plans.len(), 2, "should return both allowed plans");
-        let ids: Vec<i64> = s.plans.iter().map(|p| p.id).collect();
-        assert!(ids.contains(&1));
-        assert!(ids.contains(&2));
-
-        // Set allowed=[2] — plan 1 should be filtered out.
-        state
-            .db
-            .set_registration_settings(true, 2, &[2])
-            .await
-            .unwrap();
-        let Json(status2) = registration_status(State(state.clone())).await;
-        let s2 = status2.data.unwrap();
-        assert_eq!(
-            s2.plans.len(),
-            1,
-            "plan 1 must be filtered when not allowed"
-        );
-        assert_eq!(s2.plans[0].id, 2);
-        assert_eq!(s2.plans[0].max_rules, 10);
-    }
-
-    /// v0.4.21 PR2: registering with plan_id=2 inherits plan 2's quota,
-    /// NOT plan 1's.
-    #[tokio::test]
-    async fn register_with_plan_2_inherits_plan_2_quota() {
-        let (state, pool) = test_state().await;
-        sqlx::query(
-            "INSERT INTO plans (id, name, max_rules, traffic, speed_limit, ip_limit, price) \
-             VALUES (2, 'premium', 10, 0, 0, 5, '9.99')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        state
-            .db
-            .set_registration_settings(true, 2, &[1, 2])
-            .await
-            .unwrap();
-
-        let req = RegisterRequest {
-            username: "premium_user".into(),
-            password: "validpass1".into(),
-            plan_id: Some(2),
-        };
-        let Json(resp) = register(State(state.clone()), None, HeaderMap::new(), Json(req)).await;
-        assert_eq!(resp.code, 0, "register with plan 2 should succeed");
-
-        // Verify the user inherited plan 2's quota.
-        let user: relay_shared::models::User =
-            sqlx::query_as("SELECT * FROM users WHERE username = 'premium_user'")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(user.plan_id, Some(2), "user.plan_id must be 2");
-        assert_eq!(user.max_rules, 10, "max_rules must come from plan 2");
-        assert_eq!(user.traffic_limit, 0, "traffic_limit must come from plan 2");
-    }
+    // ── Registration handler tests ──
 
     // ── v0.4.10 PR4: admin password reset + self change ──
-
-    /// Admin reset bumps the target's token_version and sets must_change_password.
-    #[tokio::test]
-    async fn admin_reset_password_sets_must_change_and_bumps_version() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-
-        let Json(resp) = reset_user_password(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(ResetPasswordRequest {
-                new_password: "temp-pass-1".into(),
-                must_change_password: true,
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-
-        let s = state.db.find_auth_state_by_id(2).await.unwrap().unwrap();
-        assert_eq!(s.1, 1, "token_version bumped");
-        assert!(s.2, "must_change_password set");
-    }
-
-    /// Admin cannot reset ANOTHER admin's password (privilege protection).
-    #[tokio::test]
-    async fn admin_cannot_reset_other_admin_password() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "admin2", true).await; // another admin
-
-        let Json(resp) = reset_user_password(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(ResetPasswordRequest {
-                new_password: "temp-pass-1".into(),
-                must_change_password: true,
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 403, "{}", resp.message);
-    }
-
-    /// An admin cannot reset their own password here: /user/password requires
-    /// the current password, so a stolen admin JWT can't take the account over.
-    #[tokio::test]
-    async fn admin_cannot_reset_own_password() {
-        let (state, _pool) = test_state().await;
-
-        let Json(resp) = reset_user_password(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(1),
-            Json(ResetPasswordRequest {
-                new_password: "temp-pass-1".into(),
-                must_change_password: false,
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 403, "{}", resp.message);
-    }
 
     /// change_password is limited to 5 attempts a minute per user, wrong
     /// current password included.
@@ -3146,41 +2123,6 @@ mod tests {
             last = resp.code;
         }
         assert_eq!(last, 429);
-    }
-
-    /// Admin reset rejects a short password (< 8 bytes).
-    #[tokio::test]
-    async fn admin_reset_password_rejects_short() {
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-        let Json(resp) = reset_user_password(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(ResetPasswordRequest {
-                new_password: "short".into(),
-                must_change_password: true,
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "{}", resp.message);
-    }
-
-    /// Admin reset of a non-existent user → 404.
-    #[tokio::test]
-    async fn admin_reset_password_missing_user_404() {
-        let (state, _pool) = test_state().await;
-        let Json(resp) = reset_user_password(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(999),
-            Json(ResetPasswordRequest {
-                new_password: "temp-pass-1".into(),
-                must_change_password: true,
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 404, "{}", resp.message);
     }
 
     /// Self change_password bumps token_version and clears must_change_password.
@@ -3236,49 +2178,6 @@ mod tests {
             Json(ChangePasswordRequest {
                 current_password: "old-pass-1".into(),
                 new_password: "short".into(),
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "{}", resp.message);
-    }
-
-    /// v1.2.12 (pre-release review): plan expiry is compared as TEXT, so the
-    /// admin API must store the canonical form. `2026-9-1 00:00:00` parses —
-    /// and stored as typed it sorted after `2026-09-30 …`, keeping a plan
-    /// meant to end on 1 September alive for the rest of the month.
-    #[tokio::test]
-    async fn admin_plan_expiry_is_stored_in_the_canonical_form() {
-        use super::admin_set_user_plan;
-        use relay_shared::protocol::AdminSetUserPlanRequest;
-
-        let (state, pool) = test_state().await;
-        add_user(&pool, 2, "alice", false).await;
-
-        let Json(resp) = admin_set_user_plan(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(AdminSetUserPlanRequest {
-                clear: false,
-                plan_expire_at: Some(" 2026-9-1 0:00:00 ".into()),
-            }),
-        )
-        .await;
-        assert_eq!(resp.code, 0, "{}", resp.message);
-        let (stored,): (Option<String>,) =
-            sqlx::query_as("SELECT plan_expire_at FROM users WHERE id = 2")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(stored.as_deref(), Some("2026-09-01 00:00:00"));
-
-        let Json(resp) = admin_set_user_plan(
-            AdminOnly { user_id: 1 },
-            State(state.clone()),
-            Path(2),
-            Json(AdminSetUserPlanRequest {
-                clear: false,
-                plan_expire_at: Some("2026/09/01 00:00:00".into()),
             }),
         )
         .await;
@@ -4030,61 +2929,6 @@ mod tests {
             .collect();
         order.sort();
         assert_eq!(order, vec![(1, 2), (2, 1)]);
-    }
-
-    #[tokio::test]
-    async fn admin_cannot_self_buy_plan_in_shop() {
-        let (state, pool) = test_state().await;
-        sqlx::query(
-            "INSERT INTO plans (id, name, max_rules, traffic, price, plan_type, duration_days, hidden) \
-             VALUES (10, 'Free Trial', 2, 1024, '0.00', 'time', 7, 0)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        let Json(resp) = super::buy_plan(
-            AuthUser {
-                user_id: 1,
-                admin: true,
-            },
-            State(state),
-            Json(relay_shared::protocol::BuyPlanRequest { plan_id: 10 }),
-        )
-        .await;
-        assert_eq!(resp.code, 400, "{}", resp.message);
-        let (plan_id, expire): (Option<i64>, Option<String>) =
-            sqlx::query_as("SELECT plan_id, plan_expire_at FROM users WHERE id = 1")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert!(plan_id.is_none() && expire.is_none());
-    }
-
-    #[tokio::test]
-    async fn delete_plan_referenced_by_registration_settings_returns_409() {
-        let (state, pool) = test_state().await;
-        sqlx::query(
-            "INSERT INTO plans (id, name, max_rules, traffic, price, plan_type, duration_days, hidden) \
-             VALUES (10, 'Reg Plan', 5, 0, '0.00', 'data', 0, 0), \
-                    (11, 'Unused Plan', 5, 0, '9.99', 'data', 0, 0)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        state
-            .db
-            .set_registration_settings(true, 10, &[10])
-            .await
-            .unwrap();
-
-        let Json(in_use) =
-            super::delete_plan(AdminOnly { user_id: 1 }, State(state.clone()), Path(10)).await;
-        assert_eq!(in_use.code, 409, "{}", in_use.message);
-
-        let Json(unused) =
-            super::delete_plan(AdminOnly { user_id: 1 }, State(state.clone()), Path(11)).await;
-        assert_eq!(unused.code, 0, "{}", unused.message);
     }
 
     #[tokio::test]

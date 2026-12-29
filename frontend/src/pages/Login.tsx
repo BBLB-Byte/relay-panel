@@ -3,7 +3,7 @@ import { UserOutlined, LockOutlined, InfoCircleOutlined } from '@ant-design/icon
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import api from '../api/client';
-import type { ApiEnvelope, LoginResponse, RegistrationStatus } from '../api/types';
+import type { ApiEnvelope, AuthStatus, LoginResponse } from '../api/types';
 import { useI18n } from '../i18n/context';
 import { useAuth } from '../auth/useAuth';
 import { useSite } from '../hooks/useSite';
@@ -15,10 +15,6 @@ export default function Login() {
   const { t, lang, setLang } = useI18n();
   const { login } = useAuth();
   const site = useSite();
-  // v0.4.10 PR3: whether to show the "create account" link. null = still
-  // loading (don't flash the link then remove it); a network failure leaves
-  // it hidden rather than guessing.
-  const [regEnabled, setRegEnabled] = useState<boolean | null>(null);
   // v0.4.22: whether to show the "change default password" security banner.
   // Driven by the server's must_change_password flag on the admin account.
   const [showPwdWarning, setShowPwdWarning] = useState(false);
@@ -26,12 +22,11 @@ export default function Login() {
 
   useEffect(() => {
     api
-      .get<unknown, ApiEnvelope<RegistrationStatus>>('/auth/registration-status')
+      .get<unknown, ApiEnvelope<AuthStatus>>('/auth/status')
       .then((res) => {
-        setRegEnabled(res.data?.enabled === true);
         setShowPwdWarning(res.data?.default_password_change_required === true);
       })
-      .catch(() => setRegEnabled(false));
+      .catch(() => { /* the login form still works if the status probe fails */ });
   }, []);
 
   const onFinish = async (values: { username: string; password: string }) => {
@@ -89,7 +84,7 @@ export default function Login() {
 
         {/* v0.3.6 / v0.4.22: first-login security reminder. Only shown when
             the admin account still has must_change_password set (driven by
-            the /auth/registration-status response). */}
+            the /auth/status response). */}
         {showPwdWarning && (
           <Alert
             icon={<InfoCircleOutlined />}
@@ -122,13 +117,6 @@ export default function Login() {
             <Button type="primary" htmlType="submit" block loading={submitting}>{t('login')}</Button>
           </Form.Item>
         </Form>
-        {regEnabled && (
-          <div style={{ marginTop: 4, textAlign: 'center' }}>
-            <Button type="link" size="small" style={{ padding: 0 }} onClick={() => navigate('/register')}>
-              {t('createAccount')}
-            </Button>
-          </div>
-        )}
         <div style={{ marginTop: 16, textAlign: 'center' }}>
           <a
             href="https://github.com/MoeShinX/relay-panel"

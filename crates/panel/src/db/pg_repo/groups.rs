@@ -35,8 +35,8 @@ impl GroupRepository for PgRepository {
         // stable machine value 'in' (the old LIKE 'inbound%' never matched).
         // v1.0.7: `g.hidden` is SELECTED (not filtered here) so the caller
         // decides. Only the node-status path (`list_shared_node_summary`) hides
-        // it; the rule dropdown / shop still list hidden groups so existing and
-        // new rules keep working. Admins get [] above and are unaffected.
+        // it; the rule dropdown still lists hidden groups so existing and new
+        // rules keep working. Admins get [] above and are unaffected.
         let groups: Vec<SharedGroupSummary> = sqlx::query_as(
             "SELECT g.id, g.name, g.group_type, g.connect_host, g.capabilities, g.region, g.line_type, g.hidden, g.sort_order \
              FROM device_groups g \
@@ -310,15 +310,6 @@ impl GroupRepository for PgRepository {
         }
         tx.commit().await?;
         Ok(())
-    }
-
-    async fn list_all_inbound_group_ids(&self) -> Result<Vec<i64>, DbError> {
-        let rows: Vec<(i64,)> = sqlx::query_as(
-            "SELECT id FROM device_groups WHERE group_type = 'in' ORDER BY sort_order, id",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
     async fn list_group_names_by_ids(&self, ids: &[i64]) -> Result<Vec<String>, DbError> {

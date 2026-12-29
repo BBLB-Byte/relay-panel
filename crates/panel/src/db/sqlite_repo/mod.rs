@@ -10,15 +10,11 @@
 
 use sqlx::SqlitePool;
 
-mod announcements;
 mod groups;
 mod kvs;
 mod latency;
-mod orders;
 mod profiles;
-mod redeem;
 mod rules;
-mod settings;
 mod stats;
 #[cfg(test)]
 mod tests;
@@ -39,8 +35,7 @@ impl SqliteRepository {
     /// deferred BEGIN: the first SELECT pins a WAL read snapshot, and if
     /// another connection commits before this transaction's first write, that
     /// write fails at once with SQLITE_BUSY (busy_timeout does not apply to a
-    /// stale snapshot) — a 500 on a concurrent purchase / redeem / traffic
-    /// report. BEGIN IMMEDIATE takes the write lock up front instead, where
+    /// stale snapshot) — a 500 on concurrent writes such as traffic reports. BEGIN IMMEDIATE takes the write lock up front instead, where
     /// busy_timeout does apply: a concurrent writer waits its turn. Like any
     /// sqlx `Transaction`, it rolls back on drop.
     pub(super) async fn begin_write(

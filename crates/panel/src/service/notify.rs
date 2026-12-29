@@ -1,15 +1,13 @@
-//! v1.2.0: outbound notifications (Telegram + email).
+//! v1.2.0: outbound notifications (Telegram).
 //!
-//! Config lives in the generic `kvs` table under one JSON key rather than as a
-//! dozen new columns on `app_settings`: that table is a fixed-column singleton,
-//! and notification settings are a loose bag that will keep growing. Storing
-//! JSON in kvs is the same pattern `node_status:*` already uses, and it means
-//! adding a field later needs no migration.
+//! Config lives in the generic `kvs` table under one JSON key. Storing JSON in
+//! kvs is the same pattern `node_status:*` already uses, and it means adding a
+//! field later needs no migration.
 //!
 //! ## Credentials
 //!
-//! The bot token and SMTP password are stored in PLAINTEXT, like every other
-//! secret in this schema (node tokens, the JWT secret's fallback). That is a
+//! The bot token is stored in PLAINTEXT, like every other secret in this
+//! schema (node tokens, the JWT secret's fallback). That is a
 //! deliberate call, not an oversight: anyone who can read this database already
 //! has the node tokens, i.e. full control of the forwarding fleet — encrypting
 //! one field while the keys sit on the same host would be security theatre. The
@@ -75,19 +73,6 @@ pub struct NotifyConfig {
     pub telegram_enabled: bool,
     pub telegram_bot_token: String,
     pub telegram_chat_id: String,
-
-    // ── SMTP ──
-    pub email_enabled: bool,
-    pub smtp_host: String,
-    pub smtp_port: u16,
-    pub smtp_username: String,
-    pub smtp_password: String,
-    /// Envelope sender. Falls back to `smtp_username` when empty.
-    pub smtp_from: String,
-    /// Where alerts go.
-    pub smtp_to: String,
-    /// Implicit TLS (port 465). False = STARTTLS (587).
-    pub smtp_tls: bool,
 }
 
 fn default_notify_offline() -> bool {
@@ -106,14 +91,6 @@ impl Default for NotifyConfig {
             telegram_enabled: false,
             telegram_bot_token: String::new(),
             telegram_chat_id: String::new(),
-            email_enabled: false,
-            smtp_host: String::new(),
-            smtp_port: 0,
-            smtp_username: String::new(),
-            smtp_password: String::new(),
-            smtp_from: String::new(),
-            smtp_to: String::new(),
-            smtp_tls: false,
         }
     }
 }
@@ -138,7 +115,7 @@ impl NotifyConfig {
     }
 
     pub fn any_channel_enabled(&self) -> bool {
-        self.enabled && (self.telegram_enabled || self.email_enabled)
+        self.enabled && self.telegram_enabled
     }
 }
 
@@ -157,15 +134,6 @@ pub struct NotifyConfigPublic {
     pub telegram_chat_id: String,
     /// True when a token is stored. The token itself is never sent.
     pub telegram_bot_token_set: bool,
-    pub email_enabled: bool,
-    pub smtp_host: String,
-    pub smtp_port: u16,
-    pub smtp_username: String,
-    /// True when a password is stored. The password itself is never sent.
-    pub smtp_password_set: bool,
-    pub smtp_from: String,
-    pub smtp_to: String,
-    pub smtp_tls: bool,
 }
 
 impl From<&NotifyConfig> for NotifyConfigPublic {
@@ -180,20 +148,11 @@ impl From<&NotifyConfig> for NotifyConfigPublic {
             telegram_enabled: c.telegram_enabled,
             telegram_chat_id: c.telegram_chat_id.clone(),
             telegram_bot_token_set: !c.telegram_bot_token.is_empty(),
-            email_enabled: c.email_enabled,
-            smtp_host: c.smtp_host.clone(),
-            smtp_port: c.smtp_port,
-            smtp_username: c.smtp_username.clone(),
-            smtp_password_set: !c.smtp_password.is_empty(),
-            smtp_from: c.smtp_from.clone(),
-            smtp_to: c.smtp_to.clone(),
-            smtp_tls: c.smtp_tls,
         }
     }
 }
 
-/// A single channel outcome. One offline event sent to Telegram and SMTP
-/// becomes two rows: operators can see which destination needs attention.
+/// A single channel outcome for the notification delivery history.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeliveryLogEntry {
     pub id: String,
@@ -316,34 +275,23 @@ pub async fn record_report<R: KvsRepository + ?Sized>(
     if let Some(result) = &report.telegram {
         record_one(db, event, node_key, "telegram", result).await;
     }
-    if let Some(result) = &report.email {
-        record_one(db, event, node_key, "email", result).await;
-    }
 }
 
-/// Outcome of one delivery attempt, per channel, so the test button can report
-/// exactly which side failed instead of a single opaque "failed".
+/// Outcome of one Telegram delivery attempt.
 #[derive(Debug, Clone, Serialize)]
 pub struct SendReport {
     pub telegram: Option<Result<(), String>>,
-    pub email: Option<Result<(), String>>,
 }
 
-/// Send `text` on every enabled channel. Failures are captured per channel and
-/// never propagate — a dead SMTP server must not stop the Telegram alert, and
-/// neither must stop the offline-detection loop.
-pub async fn send_all(cfg: &NotifyConfig, subject: &str, text: &str) -> SendReport {
+/// Send `text` when Telegram is enabled. A delivery failure is captured and
+/// never propagates, so it cannot stop the offline-detection loop.
+pub async fn send_all(cfg: &NotifyConfig, text: &str) -> SendReport {
     let telegram = if cfg.telegram_enabled {
         Some(send_telegram(cfg, text).await)
     } else {
         None
     };
-    let email = if cfg.email_enabled {
-        Some(send_email(cfg, subject, text).await)
-    } else {
-        None
-    };
-    SendReport { telegram, email }
+    SendReport { telegram }
 }
 
 fn telegram_http_client() -> &'static reqwest::Client {
@@ -397,68 +345,6 @@ pub async fn send_telegram(cfg: &NotifyConfig, text: &str) -> Result<(), String>
     Err(format!("Telegram 返回 {status}: {detail}"))
 }
 
-/// Send one alert email over SMTP.
-pub async fn send_email(cfg: &NotifyConfig, subject: &str, text: &str) -> Result<(), String> {
-    use lettre::message::header::ContentType;
-    use lettre::transport::smtp::authentication::Credentials;
-    use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-
-    if cfg.smtp_host.is_empty() || cfg.smtp_to.is_empty() {
-        return Err("SMTP 主机 / 收件人未配置".into());
-    }
-    // Many providers reject a From that isn't the authenticated mailbox, so
-    // defaulting to the username is the behaviour that works out of the box.
-    let from = if cfg.smtp_from.is_empty() {
-        &cfg.smtp_username
-    } else {
-        &cfg.smtp_from
-    };
-
-    let mut builder = Message::builder()
-        .from(from.parse().map_err(|e| format!("发件人地址无效: {e}"))?)
-        .subject(subject)
-        .header(ContentType::TEXT_PLAIN);
-    // Comma-separated recipients, so one alert can reach a small team.
-    for addr in cfg
-        .smtp_to
-        .split(',')
-        .map(str::trim)
-        .filter(|a| !a.is_empty())
-    {
-        builder = builder.to(addr
-            .parse()
-            .map_err(|e| format!("收件人地址无效 ({addr}): {e}"))?);
-    }
-    let email = builder
-        .body(text.to_string())
-        .map_err(|e| format!("邮件构建失败: {e}"))?;
-
-    // Implicit TLS (465) vs STARTTLS (587) — the two conventions in the wild.
-    let mut transport = if cfg.smtp_tls {
-        AsyncSmtpTransport::<Tokio1Executor>::relay(&cfg.smtp_host)
-            .map_err(|e| format!("SMTP 连接配置失败: {e}"))?
-    } else {
-        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&cfg.smtp_host)
-            .map_err(|e| format!("SMTP STARTTLS 配置失败: {e}"))?
-    };
-    if cfg.smtp_port > 0 {
-        transport = transport.port(cfg.smtp_port);
-    }
-    if !cfg.smtp_username.is_empty() {
-        transport = transport.credentials(Credentials::new(
-            cfg.smtp_username.clone(),
-            cfg.smtp_password.clone(),
-        ));
-    }
-    transport
-        .timeout(Some(std::time::Duration::from_secs(15)))
-        .build()
-        .send(email)
-        .await
-        .map(|_| ())
-        .map_err(|e| format!("发送失败: {e}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,7 +362,7 @@ mod tests {
     fn history_keeps_the_newest_entries_within_the_cap() {
         let entries = vec![
             DeliveryLogEntry::sent("2026-08-07T10:00:00Z", "offline", "telegram", None),
-            DeliveryLogEntry::sent("2026-08-07T10:01:00Z", "recovery", "email", None),
+            DeliveryLogEntry::sent("2026-08-07T10:01:00Z", "recovery", "telegram", None),
             DeliveryLogEntry::sent("2026-08-07T10:02:00Z", "test", "telegram", None),
         ];
 
@@ -511,7 +397,6 @@ mod tests {
         assert!(cfg.enabled);
         assert!(cfg.telegram_enabled);
         assert_eq!(cfg.telegram_chat_id, "123");
-        assert!(!cfg.email_enabled, "unset fields default");
         assert_eq!(cfg.offline_alert_secs, DEFAULT_OFFLINE_ALERT_SECS);
     }
 
@@ -535,21 +420,14 @@ mod tests {
     fn public_config_never_exposes_credentials() {
         let cfg = NotifyConfig {
             telegram_bot_token: "123456:SECRET-TOKEN".into(),
-            smtp_password: "hunter2".into(),
-            smtp_username: "ops@example.com".into(),
             ..Default::default()
         };
         let public = NotifyConfigPublic::from(&cfg);
         let json = serde_json::to_string(&public).unwrap();
 
         assert!(!json.contains("SECRET-TOKEN"), "bot token leaked: {json}");
-        assert!(!json.contains("hunter2"), "smtp password leaked: {json}");
-        // ...but the UI still learns that they ARE set, so it can show a
-        // "configured" state instead of an empty box.
+        // The UI still learns that it is set, so it can show a configured state.
         assert!(public.telegram_bot_token_set);
-        assert!(public.smtp_password_set);
-        // Non-secret fields are still returned so the form can round-trip.
-        assert!(json.contains("ops@example.com"));
     }
 
     #[test]

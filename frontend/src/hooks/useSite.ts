@@ -5,9 +5,9 @@ import type { ApiEnvelope, PublicSite } from '../api/types';
 /**
  * v1.2.4: the operator's site branding (name + subtitle).
  *
- * Served by the PUBLIC `/site` endpoint, because the login page renders the
- * brand before anyone has a token. The announcement and support contact are
- * deliberately not here — they come from the authenticated `/user/site-notice`.
+ * Served by the public `/site` endpoint, because the login page renders the
+ * brand before anyone has a token. The support contact deliberately is not
+ * here — it comes from the authenticated `/user/site-notice`.
  *
  * Cached in a module-level promise rather than fetched per component: the brand
  * is rendered by both the login page and the sidebar, and re-requesting it on

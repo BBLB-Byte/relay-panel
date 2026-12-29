@@ -1,6 +1,6 @@
 // Shared formatting helpers for RelayPanel frontend.
 //
-// Previously `formatBytes` was duplicated in Rules.tsx and Users.tsx; this is
+// Previously `formatBytes` was duplicated across pages; this is
 // the single source. Also provides rate/percent formatting for the node-status
 // table (disk, network bps, cumulative bytes).
 //

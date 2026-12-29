@@ -13,9 +13,6 @@ vi.mock('../auth/useAuth', () => ({
 }));
 const { mockSite } = vi.hoisted(() => ({ mockSite: vi.fn(() => ({ site_name: 'RelayPanel', subtitle: '' })) }));
 vi.mock('../hooks/useSite', () => ({ useSite: mockSite }));
-vi.mock('../hooks/useAnnouncementBadge', () => ({
-  useAnnouncementBadge: () => ({ latestId: 0, unread: false, markSeen: vi.fn() }),
-}));
 const { mockIsMobile } = vi.hoisted(() => ({ mockIsMobile: vi.fn(() => false) }));
 vi.mock('../hooks/useIsMobile', () => ({ useIsMobile: mockIsMobile }));
 
@@ -68,8 +65,8 @@ describe('MainLayout on a desktop', () => {
     const { container } = renderAt();
     expect(container.querySelector('.ant-layout-sider')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'openMenu' })).toBeNull();
-    // the announcements control carries its label as visible text
-    expect(screen.getByText('announcements')).toBeInTheDocument();
+    expect(screen.queryByText('announcements')).toBeNull();
+    expect(screen.queryByText('users')).toBeNull();
   });
 
   // A long site name wrapped down over the menu: 59 characters stood 91px tall
@@ -115,9 +112,7 @@ describe('MainLayout on a phone', () => {
     mockIsMobile.mockReturnValue(true);
     const user = userEvent.setup();
     renderAt();
-    // no labelled announcements text in the header, just the bell
-    expect(screen.queryByText('announcements')).toBeNull();
-    expect(screen.getByRole('button', { name: 'announcements' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'announcements' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'moreActions' }));
     expect(await screen.findByText('admin · admin')).toBeInTheDocument();

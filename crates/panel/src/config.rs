@@ -40,10 +40,6 @@ pub struct Config {
     /// e.g. "http://203.0.113.10:18888" or "https://panel.example.com".
     /// If empty, the frontend falls back to window.location.origin.
     pub public_panel_url: String,
-    /// Whether public self-registration (/auth/register) is allowed.
-    /// Default: false (admin must create users). Set REGISTRATION_ENABLED=1
-    /// to allow open registration.
-    pub registration_enabled: bool,
     /// Allowed CORS origins for the API. Comma-separated, e.g.
     /// "http://localhost:5173,https://panel.example.com". Empty (default) → no
     /// CORS layer is applied at all, which is correct for the standard
@@ -81,9 +77,6 @@ impl Config {
             std::env::var("JWT_SECRET").unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());
         let public_dir = std::env::var("PUBLIC_DIR").unwrap_or_else(|_| "public".into());
         let public_panel_url = std::env::var("PUBLIC_PANEL_URL").unwrap_or_else(|_| String::new());
-        let registration_enabled = std::env::var("REGISTRATION_ENABLED")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
         let cors_origins = std::env::var("CORS_ORIGINS")
             .unwrap_or_default()
             .split(',')
@@ -112,7 +105,6 @@ impl Config {
             jwt_secret,
             public_dir,
             public_panel_url,
-            registration_enabled,
             cors_origins,
             geoip_enabled,
             geoip_cache_ttl,

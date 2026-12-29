@@ -24,6 +24,10 @@
 // forward_rules. statistics and kvs are independent.
 
 pub const PG_SCHEMA_SQL: &str = r#"
+-- Legacy billing / redeem / announcement tables and the legacy user columns
+-- (balance, plan_id, plan_expire_at) are retained only for non-destructive
+-- upgrades. No active API or business logic reads or writes them.
+
 CREATE TABLE IF NOT EXISTS plans (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,
@@ -418,9 +422,8 @@ ON CONFLICT (name) DO NOTHING;
 -- Advance the BIGSERIAL sequences past the explicitly-seeded ids. The seed
 -- rows above use literal id=1 (users, plans) so the FK references resolve to a
 -- stable admin/plan. But inserting an explicit id does NOT advance the serial
--- sequence — it stays at 1. Without this, the next auto-id insert (e.g. the
--- first registered user) would generate id=1 and collide with the seed row's
--- primary key. setval to MAX(id) makes the next nextval return MAX+1.
+-- sequence — it stays at 1. Without this, the next auto-id insert would
+-- generate id=1 and collide with the seed row's primary key. setval to MAX(id) makes the next nextval return MAX+1.
 -- pg_get_serial_sequence resolves the sequence name from the table/column so
 -- we don't hardcode 'users_id_seq'. Idempotent: re-running on a populated DB
 -- setval's to the current MAX, which is always correct.
@@ -429,8 +432,9 @@ ON CONFLICT (name) DO NOTHING;
 SELECT setval(pg_get_serial_sequence('users', 'id'), (SELECT MAX(id) FROM users));
 SELECT setval(pg_get_serial_sequence('plans', 'id'), (SELECT MAX(id) FROM plans));
 
--- v0.4.10 PR3: application settings (registration config). Single-row table.
--- The row is NOT seeded here — main.rs seeds it via insert_settings_if_absent.
+-- Legacy application settings table, retained so existing databases upgrade
+-- without a destructive migration. Registration was removed; no runtime code
+-- reads this table.
 CREATE TABLE IF NOT EXISTS app_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     registration_enabled BOOLEAN NOT NULL DEFAULT FALSE,
@@ -773,10 +777,8 @@ pub async fn run_pg_migrations(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         }
     }
 
-    // v0.4.10 PR3 revision 8: app_settings table for registration config.
-    // Single-row table; the row itself is seeded by main.rs
-    // (insert_settings_if_absent), not here. IF NOT EXISTS = no-op on fresh
-    // installs where the baseline already created it.
+    // Revision 8: legacy app_settings table. Kept as an upgrade compatibility
+    // no-op; registration was removed and no runtime code reads this table.
     if current < 8 {
         let mut tx = pool.begin().await?;
         sqlx::query(

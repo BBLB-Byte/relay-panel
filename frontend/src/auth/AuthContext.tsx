@@ -50,8 +50,7 @@ interface AuthContextValue extends AuthState {
   /** Clear all auth state + localStorage. Idempotent: safe to call many times
    *  (e.g. concurrent 401s). Does NOT navigate — RequireAuth handles that. */
   logout: () => void;
-  /** Re-fetch /user/me and refresh the cached user. Use after password change,
-   *  plan change, etc. */
+  /** Re-fetch /user/me and refresh the cached user. */
   refreshCurrentUser: () => Promise<void>;
 }
 

@@ -24,11 +24,9 @@
 
 use async_trait::async_trait;
 use relay_shared::models::{
-    DeviceGroup, ForwardRule, ForwardRuleTarget, Order, Plan, SharedGroupSummary, Statistic,
-    TunnelProfile, User,
+    DeviceGroup, ForwardRule, ForwardRuleTarget, SharedGroupSummary, Statistic, TunnelProfile, User,
 };
 use relay_shared::protocol::{RuleTargetRequest, TrafficEntry};
-use serde::Serialize;
 
 use super::error::DbError;
 
@@ -201,27 +199,8 @@ pub trait UserRepository: Send + Sync {
     async fn is_admin(&self, id: i64) -> Result<bool, DbError>;
     /// Check if user exists by id.
     async fn exists_by_id(&self, id: i64) -> Result<bool, DbError>;
-    /// Insert a new user (register).
-    async fn insert_user(
-        &self,
-        username: &str,
-        password_hash: &str,
-        plan_id: i64,
-    ) -> Result<(), DbError>;
-    /// v0.4.10 PR3: register a user whose quota fields (max_rules,
-    /// traffic_limit, speed_limit, ip_limit) are inherited ATOMICALLY from the
-    /// plan via `INSERT ... SELECT`. This closes the race where a separate
-    /// "validate plan then insert" sequence could see the plan change (or be
-    /// deleted) between the two steps. Returns rows_affected: 0 means the plan
-    /// does not exist (the SELECT matched no row) and no user was created —
-    /// the caller surfaces this as a registration failure. A UNIQUE violation
-    /// on username still surfaces as `DbError::UniqueViolation` (→ 409).
-    async fn insert_user_from_plan(
-        &self,
-        username: &str,
-        password_hash: &str,
-        plan_id: i64,
-    ) -> Result<u64, DbError>;
+    /// Insert a new user with the fixed default quota.
+    async fn insert_user(&self, username: &str, password_hash: &str) -> Result<(), DbError>;
     /// Update password.
     async fn update_password(&self, id: i64, new_hash: &str) -> Result<u64, DbError>;
     /// v0.4.10 PR4: self-service password change. Atomically sets the new hash,
@@ -229,6 +208,9 @@ pub trait UserRepository: Send + Sync {
     /// the one making this call), and clears must_change_password. Returns rows
     /// affected (0 = user not found).
     async fn change_own_password(&self, id: i64, new_hash: &str) -> Result<u64, DbError>;
+    /// Change the current user's own username. Returns rows affected
+    /// (0 = user not found). A duplicate username surfaces as DbError::UniqueViolation.
+    async fn update_own_username(&self, id: i64, username: &str) -> Result<u64, DbError>;
     /// v0.4.10 PR4: admin password reset. Atomically sets the new hash, bumps
     /// token_version (revoking the target's sessions), and sets
     /// must_change_password to the given value (so a temporary password forces
@@ -239,40 +221,17 @@ pub trait UserRepository: Send + Sync {
         new_hash: &str,
         must_change_password: bool,
     ) -> Result<u64, DbError>;
-    /// Dynamic field update (balance/max_rules/traffic_limit/banned).
-    /// v0.4.10 PR4: when `banned` is set to `Some(true)`, the same UPDATE also
-    /// bumps token_version so the ban instantly revokes the user's JWTs (the
-    /// per-request banned check already blocks them, but bumping keeps the
-    /// revocation signal uniform with admin-reset / self-change).
+    /// Dynamic field update (max_rules/traffic_limit/banned/suspended).
+    /// When `banned` is set to `Some(true)`, the same UPDATE also bumps
+    /// token_version so the ban instantly revokes the user's JWTs.
     async fn update_user_fields(
         &self,
         id: i64,
-        balance: Option<&str>,
         max_rules: Option<i32>,
         traffic_limit: Option<i64>,
         banned: Option<bool>,
         suspended: Option<bool>,
     ) -> Result<u64, DbError>;
-    /// v1.0.7 (reworked): admin sets a user's plan EXPIRY WITHOUT charging
-    /// (None = never expires). Writes `plan_expire_at` only and never touches
-    /// `plan_id`: the caller used to read the current plan_id first and write
-    /// it back, which undid a plan the user bought in between while the
-    /// traffic, rule and route limits were already the new plan's. Skips
-    /// admin users (WHERE admin = false). Returns rows affected (0 = not found
-    /// or target is an admin). Removing a plan is `clear_user_plan`.
-    async fn admin_set_user_plan_expiry(
-        &self,
-        id: i64,
-        plan_expire_at: Option<String>,
-    ) -> Result<u64, DbError>;
-    /// v1.0.9: remove a user's plan AND revoke device-group authorization AND
-    /// pause their now-unauthorized rules, all in ONE transaction — the clear
-    /// path used to do these as 4 separate calls, which could half-complete.
-    /// Clears plan_id/plan_expire_at, sets all_device_groups=0, deletes the
-    /// user's user_device_groups rows, and system-pauses (auto_paused=1) every
-    /// active rule. No-op for admins. Returns rows affected on the user row
-    /// (0 = not found or admin).
-    async fn clear_user_plan(&self, user_id: i64) -> Result<u64, DbError>;
     /// Increment user traffic_used (called inside traffic batch tx).
     async fn increment_user_traffic(&self, id: i64, delta: i64) -> Result<(), DbError>;
     /// Reset traffic_used to 0 for user AND their rules (atomic).
@@ -285,8 +244,6 @@ pub trait UserRepository: Send + Sync {
     /// back). Replaces the old non-transactional cascade that missed
     /// tunnel_profiles and could leave a half-deleted account.
     async fn delete_user_cascade(&self, uid: i64) -> Result<u64, DbError>;
-    /// List all users (public projection, no password).
-    async fn list_users_public(&self) -> Result<Vec<crate::api::admin::UserPublic>, DbError>;
     /// Count users with placeholder admin password (system boot check).
     async fn count_placeholder_admin_password(&self) -> Result<i64, DbError>;
     /// Replace placeholder admin password with a real hash (system boot).
@@ -662,17 +619,11 @@ pub trait GroupRepository: Send + Sync {
     /// `DbError::NotFound` and nothing changes. `ids` must have no duplicates
     /// (the service layer checks).
     async fn reorder_groups(&self, ids: &[i64]) -> Result<(), DbError>;
-    /// v1.0.8: list all inbound device groups (group_type = 'in'). Used by the
-    /// purchase flow to compute the authorized set when grant_all_groups=true
-    /// — in that mode the user gains access to every inbound group, so rules
-    /// bound to inbound groups are NOT paused.
-    async fn list_all_inbound_group_ids(&self) -> Result<Vec<i64>, DbError>;
-    /// v1.0.8: resolve device-group NAMES for the given ids, for display (e.g.
-    /// the account page's "可用线路" and the shop's plan-grant hint). Unlike
-    /// `list_shared_groups`, this is NOT filtered by ownership/authorization —
-    /// callers already know the ids are safe to show to the caller (their own
-    /// authorized set, or a plan's grant set). Returned in the panel's group
-    /// display order (`sort_order`, then id), not in `ids` order.
+    /// Resolve device-group names for the given ids, for display (e.g. the
+    /// account page's "可用线路"). Unlike `list_shared_groups`, this is not
+    /// filtered by ownership/authorization — callers pass ids the user is
+    /// already authorized to see. Returned in panel display order
+    /// (`sort_order`, then id), not in `ids` order.
     async fn list_group_names_by_ids(&self, ids: &[i64]) -> Result<Vec<String>, DbError>;
 }
 
@@ -970,77 +921,6 @@ pub trait TrafficRepository: Send + Sync {
     /// Delete entries older than `cutoff`. The retention sweeper is the only
     /// thing that removes them.
     async fn prune_audit_log(&self, cutoff: &str) -> Result<u64, DbError>;
-}
-
-/// v1.2.4: one site announcement.
-#[derive(Debug, Clone, serde::Serialize, sqlx::FromRow)]
-pub struct Announcement {
-    pub id: i64,
-    pub title: String,
-    pub content: String,
-    /// "info" | "success" | "warning" | "error".
-    pub kind: String,
-    pub pinned: bool,
-    pub published_at: String,
-    /// None = never auto-hides.
-    pub expires_at: Option<String>,
-    pub author_id: Option<i64>,
-    /// Snapshot of who posted it — survives deletion of that admin account.
-    pub author_name: String,
-}
-
-/// The writable half, for create and update.
-#[derive(Debug, Clone)]
-pub struct NewAnnouncement {
-    pub title: String,
-    pub content: String,
-    pub kind: String,
-    pub pinned: bool,
-    pub published_at: String,
-    pub expires_at: Option<String>,
-    pub author_id: Option<i64>,
-    pub author_name: String,
-}
-
-// ── Announcements (v1.2.4) ──
-
-#[async_trait]
-pub trait AnnouncementRepository: Send + Sync {
-    /// The notice the banner shows, or None.
-    ///
-    /// Pinned first, then newest, with expired rows excluded. `now` is passed
-    /// in rather than read here so one clock decides and tests can pin it.
-    async fn active_announcement(&self, now: &str) -> Result<Option<Announcement>, DbError>;
-
-    /// History, newest first. `include_expired` is what separates the user's
-    /// archive (true — reading old notices is the point) from callers that
-    /// only want live ones.
-    async fn list_announcements(
-        &self,
-        include_expired: bool,
-        now: &str,
-        limit: i64,
-        offset: i64,
-    ) -> Result<Vec<Announcement>, DbError>;
-
-    async fn count_announcements(&self, include_expired: bool, now: &str) -> Result<i64, DbError>;
-
-    async fn find_announcement(&self, id: i64) -> Result<Option<Announcement>, DbError>;
-
-    async fn create_announcement(&self, a: &NewAnnouncement) -> Result<i64, DbError>;
-
-    /// Returns rows affected: 0 = no such id.
-    async fn update_announcement(&self, id: i64, a: &NewAnnouncement) -> Result<u64, DbError>;
-
-    async fn delete_announcement(&self, id: i64) -> Result<u64, DbError>;
-
-    /// Highest announcement id, or 0 when there are none.
-    ///
-    /// Drives the header bell's unread dot: the client stores the id it last
-    /// looked at and compares. Deliberately the id and not a timestamp —
-    /// editing an old notice must not re-notify everyone, and only a new row
-    /// raises the maximum.
-    async fn latest_announcement_id(&self) -> Result<i64, DbError>;
 }
 
 /// An audit entry being written.
@@ -1416,405 +1296,6 @@ pub trait StatisticsRepository: Send + Sync {
     ) -> Result<Vec<Statistic>, DbError>;
 }
 
-// ── Plan ──
-
-#[async_trait]
-pub trait PlanRepository: Send + Sync {
-    async fn list_plans(&self) -> Result<Vec<Plan>, DbError>;
-    /// v1.0.8: plans visible to regular users for self-purchase (hidden = 0).
-    async fn list_visible_plans(&self) -> Result<Vec<Plan>, DbError>;
-    /// Look up a plan's name by id. None = no such plan. Used by /user/me to
-    /// project the user's plan_id into a human-readable plan_name without
-    /// exposing other plan columns.
-    async fn find_plan_name_by_id(&self, id: i64) -> Result<Option<String>, DbError>;
-    /// v1.0.8: fetch a full plan row by id (for purchase validation). None =
-    /// no such plan (or hidden, when buying — gated by the caller).
-    async fn find_plan_by_id(&self, id: i64) -> Result<Option<Plan>, DbError>;
-    /// v1.0.8: create a plan. Returns the new row's id.
-    #[allow(clippy::too_many_arguments)]
-    async fn insert_plan(
-        &self,
-        name: &str,
-        max_rules: i32,
-        traffic: i64,
-        price: &str,
-        plan_type: &str,
-        duration_days: i32,
-        hidden: bool,
-        reset_traffic: bool,
-        description: &str,
-        grant_all_groups: bool,
-    ) -> Result<i64, DbError>;
-    /// v1.0.9: insert a plan AND its device-group grant set in ONE transaction,
-    /// so a failure mid-way can't leave a plan row with no grants (the two-call
-    /// insert_plan + set_plan_device_groups sequence could). Returns the new id.
-    #[allow(clippy::too_many_arguments)]
-    async fn create_plan_with_groups(
-        &self,
-        name: &str,
-        max_rules: i32,
-        traffic: i64,
-        price: &str,
-        plan_type: &str,
-        duration_days: i32,
-        hidden: bool,
-        reset_traffic: bool,
-        description: &str,
-        grant_all_groups: bool,
-        device_group_ids: &[i64],
-    ) -> Result<i64, DbError>;
-    /// v1.0.8: update a plan's mutable fields. Returns rows affected (0 = not
-    /// found). speed_limit/ip_limit are intentionally NOT updatable here
-    /// (placeholders, never enforced) to keep the API surface minimal.
-    #[allow(clippy::too_many_arguments)]
-    async fn update_plan_fields(
-        &self,
-        id: i64,
-        name: Option<&str>,
-        max_rules: Option<i32>,
-        traffic: Option<i64>,
-        price: Option<&str>,
-        plan_type: Option<&str>,
-        duration_days: Option<i32>,
-        hidden: Option<bool>,
-        reset_traffic: Option<bool>,
-        description: Option<&str>,
-        grant_all_groups: Option<bool>,
-    ) -> Result<u64, DbError>;
-    /// v1.0.8: delete a plan. Returns rows affected (0 = not found).
-    async fn delete_plan(&self, id: i64) -> Result<u64, DbError>;
-    /// v1.0.8: count users whose plan_id points at this plan. Used as a
-    /// pre-delete safety check (count > 0 → 409).
-    async fn count_users_on_plan(&self, plan_id: i64) -> Result<i64, DbError>;
-
-    /// v1.0.9: list the device-group ids this plan grants on purchase.
-    async fn list_plan_device_groups(&self, plan_id: i64) -> Result<Vec<i64>, DbError>;
-    /// v1.0.9: REPLACE the plan's grant set (delete-then-insert, deduped). Used
-    /// by the admin create/update plan handlers.
-    async fn set_plan_device_groups(
-        &self,
-        plan_id: i64,
-        device_group_ids: &[i64],
-    ) -> Result<(), DbError>;
-
-    /// v1.0.8: atomically purchase a plan in ONE transaction
-    /// (the single implementation point; callers use `buy_plan` /
-    /// `buy_plan_self_service`, which differ only in `once_if_free`) (防双花):
-    ///   - lock + read the user's balance
-    ///   - refuse if balance < price_cents (returns `BuyPlanError::InsufficientBalance`)
-    ///   - balance -= price_cents, traffic_limit += traffic_to_add
-    ///   - max_rules = plan_max_rules, plan_id = plan_id
-    ///   - reset traffic_used to 0 when `reset_traffic`
-    ///   - plan_expire_at = max(now, current expiry) + duration_days (NULL when duration_days=0)
-    ///   - insert an orders row (snapshots plan_name + price)
-    ///   - when `once_if_free` and price_cents == 0: refuse with
-    ///     `BuyPlanError::FreePlanAlreadyClaimed` if the user already has ANY
-    ///     order for this plan_id (whatever its price then)
-    ///   - v1.0.9: grant device groups in the SAME tx. v1.0.8: purchase REPLACES
-    ///     authorization — when `grant_all_groups` set all_device_groups=1 (and
-    ///     clear explicit rows); else reset all_device_groups=0 and replace
-    ///     user_device_groups with the plan's `device_group_ids`. Rules bound to
-    ///     groups outside `new_authorized_group_ids` are paused in the same tx.
-    /// All on the same tx handle so a concurrent purchase can't double-spend.
-    /// `price_cents` / `traffic_to_add` / `plan_max_rules` / `duration_days` are
-    /// resolved by the caller from the plan row (and re-checked hidden=0 there),
-    /// so this method trusts them and only owns the atomic money + bookkeeping.
-    #[allow(clippy::too_many_arguments)]
-    async fn buy_plan_checked(
-        &self,
-        user_id: i64,
-        plan_id: i64,
-        plan_name: &str,
-        price_cents: i64,
-        traffic_to_add: i64,
-        plan_max_rules: i32,
-        duration_days: i32,
-        reset_traffic: bool,
-        grant_all_groups: bool,
-        device_group_ids: &[i64],
-        // v1.0.8: the NEW authorized group set AFTER purchase. Used inside the
-        // transaction to pause rules outside this set (replacement semantics).
-        // Computed by the caller: all inbound groups if grant_all_groups, else
-        // device_group_ids (the plan's grants).
-        new_authorized_group_ids: &[i64],
-        // v1.2.21: self-service purchases pass true: a free (price 0) plan may
-        // be bought only once per user. Checked against `orders` inside the
-        // same transaction (user row locked), so concurrent requests cannot
-        // both succeed. Admin assignment passes false.
-        once_if_free: bool,
-    ) -> Result<(), BuyPlanError>;
-
-    /// Admin assignment: no per-user limit on free plans.
-    #[allow(clippy::too_many_arguments)]
-    async fn buy_plan(
-        &self,
-        user_id: i64,
-        plan_id: i64,
-        plan_name: &str,
-        price_cents: i64,
-        traffic_to_add: i64,
-        plan_max_rules: i32,
-        duration_days: i32,
-        reset_traffic: bool,
-        grant_all_groups: bool,
-        device_group_ids: &[i64],
-        new_authorized_group_ids: &[i64],
-    ) -> Result<(), BuyPlanError> {
-        self.buy_plan_checked(
-            user_id,
-            plan_id,
-            plan_name,
-            price_cents,
-            traffic_to_add,
-            plan_max_rules,
-            duration_days,
-            reset_traffic,
-            grant_all_groups,
-            device_group_ids,
-            new_authorized_group_ids,
-            false,
-        )
-        .await
-    }
-
-    /// Self-service purchase: a free plan can be claimed once per user
-    /// (`BuyPlanError::FreePlanAlreadyClaimed` afterwards).
-    #[allow(clippy::too_many_arguments)]
-    async fn buy_plan_self_service(
-        &self,
-        user_id: i64,
-        plan_id: i64,
-        plan_name: &str,
-        price_cents: i64,
-        traffic_to_add: i64,
-        plan_max_rules: i32,
-        duration_days: i32,
-        reset_traffic: bool,
-        grant_all_groups: bool,
-        device_group_ids: &[i64],
-        new_authorized_group_ids: &[i64],
-    ) -> Result<(), BuyPlanError> {
-        self.buy_plan_checked(
-            user_id,
-            plan_id,
-            plan_name,
-            price_cents,
-            traffic_to_add,
-            plan_max_rules,
-            duration_days,
-            reset_traffic,
-            grant_all_groups,
-            device_group_ids,
-            new_authorized_group_ids,
-            true,
-        )
-        .await
-    }
-}
-
-/// v1.2.0: redeem codes (balance top-up). Its own trait rather than more
-/// methods on `PlanRepository` — a code isn't a plan, and the existing repo
-/// layer is already split by concern.
-#[async_trait]
-pub trait RedeemRepository: Send + Sync {
-    /// Insert a generated batch in ONE transaction. Returns how many rows
-    /// landed. A duplicate `code` (astronomically unlikely, but possible) is
-    /// skipped rather than failing the whole batch — an admin asking for 100
-    /// codes would rather get 99 than an error.
-    async fn create_redeem_codes(&self, codes: &[NewRedeemCode]) -> Result<u64, DbError>;
-
-    /// Redeem `code` for `user_id`, crediting the balance ATOMICALLY.
-    ///
-    /// The whole thing is one transaction, and the code is claimed with a
-    /// CONDITIONAL update (`WHERE status = 'unused'`) whose affected-row count
-    /// is checked. That combination is what makes a double-redeem impossible:
-    /// two concurrent requests for the same code both try the update, exactly
-    /// one sees `rows_affected == 1`, and the loser's transaction rolls back
-    /// without touching the balance.
-    ///
-    /// `now` is passed in (not read from the clock here) so expiry is evaluated
-    /// against the same instant the caller used, and so tests can pin it.
-    ///
-    /// Returns the credited amount and the user's NEW balance, both canonical
-    /// strings, for the success message.
-    async fn redeem_code(
-        &self,
-        code: &str,
-        user_id: i64,
-        now: &str,
-    ) -> Result<(String, String), RedeemCodeError>;
-
-    /// v1.2.4: the codes a given user redeemed, newest first.
-    ///
-    /// Separate from `list_redeem_codes` rather than another filter on it: this
-    /// one is reachable by a NON-admin (their own account page), so the uid
-    /// filter must be structural, not one more optional field that a future
-    /// caller could forget to set.
-    async fn list_redeem_codes_by_user(
-        &self,
-        user_id: i64,
-    ) -> Result<Vec<relay_shared::models::RedeemCode>, DbError>;
-
-    /// List codes for the admin UI, newest first.
-    async fn list_redeem_codes(
-        &self,
-        filter: &RedeemCodeFilter,
-    ) -> Result<Vec<relay_shared::models::RedeemCode>, DbError>;
-
-    /// Count codes matching a filter (for pagination + batch summaries).
-    async fn count_redeem_codes(&self, filter: &RedeemCodeFilter) -> Result<i64, DbError>;
-
-    /// Void an UNUSED code so it can never be redeemed. Returns rows affected;
-    /// 0 means it was already used or voided. A used code is never voidable —
-    /// the money already moved, and rewriting that row would falsify the audit
-    /// trail.
-    async fn void_redeem_code(&self, id: i64) -> Result<u64, DbError>;
-
-    /// Delete codes that were never used. Returns rows deleted.
-    ///
-    /// Deliberately refuses to delete `used` rows: they are the record of money
-    /// entering the system. Cleaning up a mis-generated batch is legitimate;
-    /// erasing a redemption is not.
-    async fn delete_unused_redeem_codes(&self, ids: &[i64]) -> Result<u64, DbError>;
-}
-
-/// v1.0.8: errors from the atomic purchase transaction.
-#[derive(Debug)]
-pub enum BuyPlanError {
-    /// User balance < plan price. Caller → 400.
-    InsufficientBalance,
-    /// v1.2.21: a free plan this user already claimed once. Caller → 409.
-    FreePlanAlreadyClaimed,
-    /// DB error. Caller → 500.
-    Database(DbError),
-}
-
-impl From<DbError> for BuyPlanError {
-    fn from(e: DbError) -> Self {
-        BuyPlanError::Database(e)
-    }
-}
-
-/// v1.2.0: outcome of redeeming a top-up code.
-#[derive(Debug)]
-pub enum RedeemCodeError {
-    /// No such code, already used, or voided. ONE variant on purpose — see
-    /// `models::RedeemError::NotRedeemable`: distinguishing "doesn't exist"
-    /// from "already used" tells a stranger which guesses were real codes.
-    NotRedeemable,
-    /// Exists and unused, but past `expires_at`.
-    Expired,
-    /// Crediting would exceed `money::MAX_BALANCE_CENTS`.
-    BalanceOverflow,
-    /// DB error. Caller → 500.
-    Database(DbError),
-}
-
-impl From<DbError> for RedeemCodeError {
-    fn from(e: DbError) -> Self {
-        RedeemCodeError::Database(e)
-    }
-}
-
-impl From<sqlx::Error> for RedeemCodeError {
-    fn from(e: sqlx::Error) -> Self {
-        RedeemCodeError::Database(DbError::from(e))
-    }
-}
-
-/// v1.2.0: one code to insert in a generation batch. `code` is the STORED form
-/// (no dashes, upper-case); `amount` is a canonical balance string.
-#[derive(Debug, Clone)]
-pub struct NewRedeemCode {
-    pub code: String,
-    pub amount: String,
-    pub expires_at: Option<String>,
-    pub batch_id: String,
-    pub remark: String,
-}
-
-/// v1.2.0: filter for listing codes in the admin UI.
-#[derive(Debug, Clone, Default)]
-pub struct RedeemCodeFilter {
-    /// "unused" | "used" | "void"; None = all.
-    pub status: Option<String>,
-    pub batch_id: Option<String>,
-    pub limit: i64,
-    pub offset: i64,
-}
-
-impl From<sqlx::Error> for BuyPlanError {
-    fn from(e: sqlx::Error) -> Self {
-        BuyPlanError::Database(DbError::from(e))
-    }
-}
-
-// ── App settings (registration config) ──
-
-/// The registration settings row (always id=1 in app_settings).
-/// v0.4.21 PR2: added allowed_plan_ids for multi-plan registration support.
-#[derive(Debug, Clone, Serialize)]
-pub struct RegistrationSettings {
-    pub registration_enabled: bool,
-    pub default_registration_plan_id: i64,
-    pub allowed_plan_ids: Vec<i64>,
-}
-
-/// v0.4.10 PR3: registration settings stored in the `app_settings` single-row
-/// table (NOT env vars, NOT kvs). The env var REGISTRATION_ENABLED only seeds
-/// the row once on first boot via [`insert_settings_if_absent`]; after that
-/// the admin owns the value via PUT /admin/settings/registration and the env
-/// var is never consulted again.
-#[async_trait]
-pub trait SettingsRepository: Send + Sync {
-    /// Read the registration settings row. `None` = the row hasn't been seeded
-    /// yet (fresh DB before main.rs's first insert_settings_if_absent pass).
-    async fn get_registration_settings(&self) -> Result<Option<RegistrationSettings>, DbError>;
-    /// Atomically insert the settings row ONLY if it does not already exist.
-    /// If a row is present this is a no-op (the env-var seed value is NOT
-    /// applied over an admin-configured row). This is the sole path by which
-    /// REGISTRATION_ENABLED enters the database.
-    async fn insert_settings_if_absent(
-        &self,
-        enabled: bool,
-        default_plan_id: i64,
-        allowed_plan_ids: &[i64],
-    ) -> Result<(), DbError>;
-    /// Atomic upsert (INSERT ... ON CONFLICT DO UPDATE). Used by the admin
-    /// PUT endpoint: creates the row if missing, overwrites if present, with
-    /// no observable intermediate state under concurrent admin requests.
-    async fn set_registration_settings(
-        &self,
-        enabled: bool,
-        default_plan_id: i64,
-        allowed_plan_ids: &[i64],
-    ) -> Result<(), DbError>;
-}
-
-// ── Aggregate ──
-
-/// v1.0.8: purchase-order history.
-#[async_trait]
-pub trait OrderRepository: Send + Sync {
-    /// List a user's orders, newest first.
-    async fn list_orders_by_user(&self, user_id: i64) -> Result<Vec<Order>, DbError>;
-    /// v1.2.4: every user's orders, newest first, for the admin view.
-    ///
-    /// Paginated rather than returning the lot: this table only grows, and the
-    /// per-user list it sits beside is naturally small enough not to need it.
-    async fn list_all_orders(&self, limit: i64, offset: i64) -> Result<Vec<Order>, DbError>;
-    async fn count_all_orders(&self) -> Result<i64, DbError>;
-    /// Insert an order row (snapshots plan_name + price). Used inside the
-    /// purchase transaction.
-    async fn insert_order(
-        &self,
-        user_id: i64,
-        plan_id: Option<i64>,
-        plan_name: &str,
-        price: &str,
-    ) -> Result<(), DbError>;
-}
-
 /// The aggregate repository trait. Handlers depend on `Arc<dyn Repository>`
 /// and get access to all domain-specific methods.
 #[async_trait]
@@ -1827,11 +1308,6 @@ pub trait Repository:
     + TrafficRepository
     + KvsRepository
     + StatisticsRepository
-    + PlanRepository
-    + SettingsRepository
-    + OrderRepository
-    + RedeemRepository
-    + AnnouncementRepository
     + LatencyRepository
     + Send
     + Sync

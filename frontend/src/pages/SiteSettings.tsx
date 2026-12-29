@@ -16,16 +16,8 @@ const MAX_SUBTITLE = 128;
 const MAX_CONTACT = 256;
 
 
-/**
- * v1.2.4: site identity — name, subtitle, support contact.
- *
- * Separate from "System Settings", which is registration policy (open
- * registration / allowed plans / default plan). Different concerns, and folding
- * them into one page would make both harder to scan.
- *
- * The announcement moved out in v1.2.4: it became a table with history, so it
- * has its own management page rather than one overwritable field here.
- */
+/** Operator-configurable site identity: name, subtitle, support contact and
+ *  whether node labels are visible to regular users. */
 export default function SiteSettings() {
   const { t } = useI18n();
   const [form] = Form.useForm<SiteConfig>();

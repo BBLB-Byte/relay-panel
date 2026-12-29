@@ -14,15 +14,13 @@ import MainLayout from './layouts/MainLayout';
 import { RequireAuth } from './RequireAuth';
 import { RequireAdmin } from './RequireAdmin';
 // LAZY: every full page is code-split so the login page (and the initial JS
-// payload) doesn't pull in Dashboard / Rules / Users / Plans / etc. Each page
+// payload) doesn't pull in Dashboard / Rules / Nodes / etc. Each page
 // loads on first navigation. The authenticated pages share a <Suspense> in
 // MainLayout (wrapping <Outlet/>); the top-level public pages wrap their own.
 const Login = lazy(() => import('./pages/Login'));
-const Register = lazy(() => import('./pages/Register'));
 const ForcePasswordChange = lazy(() => import('./pages/ForcePasswordChange'));
 const Rules = lazy(() => import('./pages/Rules'));
 const Groups = lazy(() => import('./pages/Groups'));
-const Users = lazy(() => import('./pages/Users'));
 const NodeStatus = lazy(() => import('./pages/NodeStatus'));
 const NodeLatency = lazy(() => import('./pages/NodeLatency'));
 const NetworkMonitor = lazy(() => import('./pages/NetworkMonitor'));
@@ -30,15 +28,9 @@ const LegacyGroupLatencyRedirect = lazy(() =>
   import('./pages/NetworkMonitor').then((m) => ({ default: m.LegacyGroupLatencyRedirect })),
 );
 const Account = lazy(() => import('./pages/Account'));
-const SystemSettings = lazy(() => import('./pages/SystemSettings'));
-const Plans = lazy(() => import('./pages/Plans'));
-const RedeemCodes = lazy(() => import('./pages/RedeemCodes'));
 const AuditLog = lazy(() => import('./pages/AuditLog'));
 const SiteSettings = lazy(() => import('./pages/SiteSettings'));
 const NotifySettings = lazy(() => import('./pages/NotifySettings'));
-const Announcements = lazy(() => import('./pages/Announcements'));
-const AnnouncementAdmin = lazy(() => import('./pages/AnnouncementAdmin'));
-const Shop = lazy(() => import('./pages/Shop'));
 const Forbidden = lazy(() => import('./pages/Forbidden'));
 const RoleHome = lazy(() => import('./RoleHome'));
 
@@ -59,8 +51,6 @@ function withSuspense(el: React.ReactElement) {
 
 export const router = createBrowserRouter([
   { path: '/login', element: withSuspense(<Login />) },
-  // v0.4.10 PR3: public self-service registration (guarded by registration-status on mount).
-  { path: '/register', element: withSuspense(<Register />) },
   // v0.4.10 PR4: forced password change. TOP-LEVEL (not under RequireAuth) so
   // RequireAuth's must-change redirect can't loop back to itself. The page
   // itself relies on the logged-in token to call PUT /user/password.
@@ -88,27 +78,13 @@ export const router = createBrowserRouter([
       { path: 'nodes/:nodeId/latency', element: <RequireAdmin><NodeLatency /></RequireAdmin> },
       // Legacy group latency URL kept working via redirect to /latency?group=<id>.
       { path: 'groups/:groupId/latency', element: <RequireAdmin><LegacyGroupLatencyRedirect /></RequireAdmin> },
-      // v1.0.8: self-service shop (plan purchase + order history).
-      { path: 'shop', element: <Shop /> },
-      // v1.0.8: admin plan management (CRUD).
-      { path: 'plans', element: <RequireAdmin><Plans /></RequireAdmin> },
-      // v1.2.0: redeem-code management (admin-only).
-      { path: 'redeem-codes', element: <RequireAdmin><RedeemCodes /></RequireAdmin> },
       // v1.2.4: admin audit trail (read-only).
       { path: 'audit-log', element: <RequireAdmin><AuditLog /></RequireAdmin> },
-      // v0.4.20: tunnel-profiles route hidden; component kept for future recovery.
-      { path: 'users', element: <RequireAdmin><Users /></RequireAdmin> },
-      // v1.2.4: operator-configurable site identity, separate from the
-      // registration policy that lives on /settings.
+      // Operator-configurable site identity.
       { path: 'site-settings', element: <RequireAdmin><SiteSettings /></RequireAdmin> },
-      { path: 'settings', element: <RequireAdmin><SystemSettings /></RequireAdmin> },
-      // v1.2.4: notification settings were a second card on /settings; they
-      // are their own entry now that 系统设置 is a submenu.
+      // Notification settings are their own entry in the System Settings
+      // submenu.
       { path: 'notify-settings', element: <RequireAdmin><NotifySettings /></RequireAdmin> },
-      // v1.2.4: the announcement archive is for every signed-in user; the
-      // management page is admin-only.
-      { path: 'announcements', element: <Announcements /> },
-      { path: 'announcement-admin', element: <RequireAdmin><AnnouncementAdmin /></RequireAdmin> },
       // Account is open to every authenticated user (admin or not).
       { path: 'account', element: <Account /> },
       // v0.4.10: explicit 403 page for admin-only routes a regular user

@@ -1,5 +1,5 @@
 // v1.2.12: throttling for the unauthenticated endpoints that run bcrypt
-// (login, and register when it is open).
+// (login).
 //
 // Before this, login was limited only per USERNAME (5/min), while an unknown
 // username still costs a full bcrypt-12 check (so the response time does not
@@ -97,14 +97,9 @@ impl<K: Eq + Hash + Clone> AttemptLimiter<K> {
 pub static USERNAME_LIMITER: Lazy<AttemptLimiter<String>> =
     Lazy::new(|| AttemptLimiter::new(5, Duration::from_secs(60), 10_000));
 
-/// 20 login/register attempts per client IP per minute.
+/// 20 login attempts per client IP per minute.
 pub static IP_LIMITER: Lazy<AttemptLimiter<IpAddr>> =
     Lazy::new(|| AttemptLimiter::new(20, Duration::from_secs(60), 100_000));
-
-/// Global fallback limiter for unattributed local registration attempts (when
-/// behind a private peer that sent no usable X-Forwarded-For).
-pub static UNATTRIBUTED_REGISTER_LIMITER: Lazy<AttemptLimiter<()>> =
-    Lazy::new(|| AttemptLimiter::new(15, Duration::from_secs(60), 1));
 
 fn trust_proxy_headers() -> bool {
     match std::env::var("TRUST_PROXY_HEADERS") {
@@ -126,7 +121,7 @@ fn trust_proxy_headers() -> bool {
 /// A private peer WITHOUT a usable X-Forwarded-For gives `None`, not the
 /// proxy's own address: every user would share that one counter, and anyone
 /// could lock them all out. Login then relies on the per-username limit and the
-/// bcrypt permits; registration on `UNATTRIBUTED_REGISTER_LIMITER`.
+/// bcrypt permits.
 pub fn client_ip(peer: Option<SocketAddr>, headers: &HeaderMap) -> Option<IpAddr> {
     client_ip_with_trust(peer, headers, trust_proxy_headers())
 }
@@ -163,7 +158,7 @@ fn is_local(ip: IpAddr) -> bool {
     }
 }
 
-/// Concurrent bcrypt runs allowed across login + register: half the cores,
+/// Concurrent bcrypt runs allowed across login: half the cores,
 /// so the rest of the panel always has CPU left.
 static BCRYPT_PERMITS: Lazy<Arc<Semaphore>> = Lazy::new(|| {
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());

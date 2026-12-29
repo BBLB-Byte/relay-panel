@@ -4,7 +4,7 @@ import { useI18n } from '../i18n/context';
 
 /**
  * v0.4.10: explicit 403 page. Shown when a regular user navigates directly to
- * an admin-only route (/users, /tunnel-profiles). Replaces the old silent
+ * an admin-only route (for example /groups or /site-settings). Replaces the old silent
  * redirect to /account — the user now gets clear feedback that the page is
  * admin-only, with a way back to their home.
  *

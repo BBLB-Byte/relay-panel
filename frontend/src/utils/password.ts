@@ -5,8 +5,8 @@
  * enforces 8..=72 **UTF-8 bytes** (bcrypt's hard 72-byte truncation boundary).
  * Every password input in the UI MUST go through this util so the hints and the
  * client-side rejection can't drift from the server's rule (they previously did:
- * MainLayout/Account/Users-create used an antd `min: 6` *character* rule with no
- * upper bound, while Register/ForcePasswordChange/Users-reset used a copy-pasted
+ * MainLayout/Account used an antd `min: 6` *character* rule with no
+ * upper bound, while ForcePasswordChange used a copy-pasted
  * TextEncoder byte check — see v1.2).
  *
  * IMPORTANT: the check is BYTE length, not `.length` (UTF-16 code units). A

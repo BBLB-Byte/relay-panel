@@ -1,4 +1,8 @@
 pub const SCHEMA_SQL: &str = r#"
+-- Legacy billing / redeem / announcement tables and the legacy user columns
+-- (balance, plan_id, plan_expire_at) are retained only for non-destructive
+-- upgrades. No active API or business logic reads or writes them.
+
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE,
@@ -546,10 +550,9 @@ INSERT INTO plans (id, name, max_rules, traffic, speed_limit, ip_limit, price)
 SELECT 1, 'free', 5, 107374182400, 0, 3, '0'
 WHERE NOT EXISTS (SELECT 1 FROM plans);
 
--- v0.4.10 PR3: application settings (registration config). Single-row table
--- (id is fixed to 1). The row is NOT seeded here — main.rs seeds it via
--- insert_settings_if_absent using REGISTRATION_ENABLED as the initial value.
--- Once the row exists the env var never overrides it. See SettingsRepository.
+-- Legacy application settings table, retained so existing databases upgrade
+-- without a destructive migration. Registration was removed; no runtime code
+-- reads this table.
 CREATE TABLE IF NOT EXISTS app_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     registration_enabled INTEGER NOT NULL DEFAULT 0,
@@ -1264,12 +1267,9 @@ pub async fn run_migrations(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> 
         tx.commit().await?;
     }
 
-    // ── Migration 25: v0.4.10 PR3 app_settings table ──
-    // Single-row table for registration config. IF NOT EXISTS so it's a no-op
-    // on DBs where the baseline SCHEMA_SQL already created it (fresh installs).
-    // The row itself is seeded by main.rs via insert_settings_if_absent (using
-    // REGISTRATION_ENABLED as the initial value), NOT here — so this migration
-    // only ensures the table exists on upgraded DBs.
+    // ── Migration 25: legacy app_settings table ──
+    // Kept as an upgrade compatibility no-op. Registration is removed and no
+    // runtime code reads this table.
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS app_settings (\
              id INTEGER PRIMARY KEY CHECK (id = 1),\

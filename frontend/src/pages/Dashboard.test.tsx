@@ -2,8 +2,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-// Mock the api client before importing the page. Dashboard calls /admin/users,
-// /rules, /groups, /nodes, and /system/version.
+// Mock the api client before importing the page. Dashboard calls /rules,
+// /groups, /nodes, and /system/version.
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }));
 const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
 
@@ -41,7 +41,6 @@ afterEach(() => {
  *  missed mock is loud rather than silently swallowed. */
 function mockAll(nodes: NodeStatus[], rules: unknown[] = [{}]) {
   mockGet.mockImplementation((url: string) => {
-    if (url === '/admin/users') return Promise.resolve(ok([{}]));
     if (url === '/rules') return Promise.resolve(ok(rules));
     if (url === '/groups') return Promise.resolve(ok([{}]));
     if (url === '/nodes') return Promise.resolve(ok(nodes));
@@ -177,8 +176,7 @@ describe('Dashboard fleet summary', () => {
   it('keeps the previous figures and their time when a later read fails', async () => {
     let fail = false;
     mockGet.mockImplementation((url: string) => {
-      if (url === '/admin/users') return Promise.resolve(ok([{}]));
-      if (url === '/rules') return Promise.resolve(ok([{}]));
+        if (url === '/rules') return Promise.resolve(ok([{}]));
       if (url === '/groups') return Promise.resolve(ok([{}]));
       if (url === '/nodes') {
         if (fail) return Promise.reject(new Error('boom'));

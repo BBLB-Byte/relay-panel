@@ -582,7 +582,7 @@ proxy; see [REVERSE-PROXY.md](./REVERSE-PROXY.md)).
   connection actually happened — it can only record numbers reported by a node
   holding a valid token. A compromised node can under-report, over-report, or
   fabricate traffic figures.
-- So protecting the token is equivalent to "who can influence your billing and
+- So protecting the token is equivalent to "who can influence your traffic accounting and
   quotas." Don't hand it to untrusted people or deploy it on untrusted machines.
   Quotas are a **soft limit** that relies on honest node reporting.
 

@@ -89,18 +89,6 @@ pub struct UpdateNotifyRequest {
     pub telegram_bot_token: Option<String>,
     #[serde(default)]
     pub clear_telegram_bot_token: bool,
-    pub email_enabled: bool,
-    pub smtp_host: String,
-    pub smtp_port: u16,
-    pub smtp_username: String,
-    /// Empty / omitted = keep the stored password.
-    #[serde(default)]
-    pub smtp_password: Option<String>,
-    #[serde(default)]
-    pub clear_smtp_password: bool,
-    pub smtp_from: String,
-    pub smtp_to: String,
-    pub smtp_tls: bool,
 }
 
 /// PUT /api/v1/admin/settings/notify
@@ -131,23 +119,11 @@ pub async fn update_notify_settings(
             _ => existing.telegram_bot_token.clone(),
         }
     };
-    let smtp_password = if req.clear_smtp_password {
-        String::new()
-    } else {
-        match req.smtp_password {
-            Some(p) if !p.is_empty() => p,
-            _ => existing.smtp_password.clone(),
-        }
-    };
-
-    // Refuse to enable a channel that cannot possibly work — otherwise the
-    // operator turns it on, sees no error, and finds out it never sent
-    // anything on the night a node dies.
-    if req.telegram_enabled && (telegram_bot_token.is_empty() || req.telegram_chat_id.is_empty()) {
+    // Refuse to enable Telegram when its required fields are blank.
+    if req.telegram_enabled
+        && (req.telegram_chat_id.trim().is_empty() || telegram_bot_token.is_empty())
+    {
         return Json(err(400, "启用 Telegram 需要填写 Bot Token 和 Chat ID"));
-    }
-    if req.email_enabled && (req.smtp_host.is_empty() || req.smtp_to.is_empty()) {
-        return Json(err(400, "启用邮件需要填写 SMTP 主机和收件人"));
     }
 
     let cfg = NotifyConfig {
@@ -160,14 +136,6 @@ pub async fn update_notify_settings(
         telegram_enabled: req.telegram_enabled,
         telegram_bot_token,
         telegram_chat_id: req.telegram_chat_id.trim().to_string(),
-        email_enabled: req.email_enabled,
-        smtp_host: req.smtp_host.trim().to_string(),
-        smtp_port: req.smtp_port,
-        smtp_username: req.smtp_username.trim().to_string(),
-        smtp_password,
-        smtp_from: req.smtp_from.trim().to_string(),
-        smtp_to: req.smtp_to.trim().to_string(),
-        smtp_tls: req.smtp_tls,
     };
 
     let json = match serde_json::to_string(&cfg) {
@@ -185,11 +153,10 @@ pub async fn update_notify_settings(
         action = "update_notify_settings",
         enabled = cfg.enabled,
         telegram = cfg.telegram_enabled,
-        email = cfg.email_enabled,
         "notification settings updated"
     );
-    // Which channels are on, never the bot token or SMTP password that this
-    // very handler just took care not to leak back to the browser.
+    // Record whether the channel is on, never the bot token that this very
+    // handler just took care not to leak back to the browser.
     crate::service::audit::record(
         &state,
         Some(_admin.user_id),
@@ -197,10 +164,9 @@ pub async fn update_notify_settings(
         "settings",
         "notify",
         &format!(
-            "总开关 {} / Telegram {} / 邮件 {}",
+            "总开关 {} / Telegram {}",
             if cfg.enabled { "开" } else { "关" },
             if cfg.telegram_enabled { "开" } else { "关" },
-            if cfg.email_enabled { "开" } else { "关" },
         ),
     )
     .await;
@@ -209,7 +175,7 @@ pub async fn update_notify_settings(
 
 #[derive(Debug, Deserialize)]
 pub struct TestNotifyRequest {
-    /// "telegram" | "email" — which channel to exercise.
+    /// Only "telegram" is supported.
     pub channel: String,
 }
 
@@ -222,10 +188,9 @@ pub struct TestNotifyResponse {
 
 /// POST /api/v1/admin/settings/notify/test
 ///
-/// Sends a real message on one channel using the STORED config. This exists
-/// because notification config is the classic write-and-forget setting: a typo
-/// in a chat id or an SMTP password is invisible until the night something
-/// breaks, which is the worst possible moment to discover it.
+/// Sends a real message using the stored config. This exists because
+/// notification config is the classic write-and-forget setting: a typo in a
+/// chat id is invisible until the night something breaks.
 ///
 /// It deliberately ignores the `enabled` master switch — you test before
 /// turning it on, not after.
@@ -242,15 +207,6 @@ pub async fn test_notify(
             let result = notify::send_telegram(&cfg, text).await;
             let report = notify::SendReport {
                 telegram: Some(result.clone()),
-                email: None,
-            };
-            (result, report)
-        }
-        "email" => {
-            let result = notify::send_email(&cfg, "RelayPanel 测试消息", text).await;
-            let report = notify::SendReport {
-                telegram: None,
-                email: Some(result.clone()),
             };
             (result, report)
         }

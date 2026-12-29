@@ -767,10 +767,8 @@ impl RuleRepository for PgRepository {
         }
         if u.paused.is_some() {
             sets.push("paused = ");
-            // v1.0.8: an explicit paused write is always a human action (the
-            // on/off switch, batch pause/resume) — clear auto_paused so a later
-            // buy_plan re-authorization doesn't treat this rule as something IT
-            // needs to reconcile.
+            // An explicit paused write is always a human action (the on/off
+            // switch, batch pause/resume), so clear the system auto-paused mark.
             sets.push("auto_paused = ");
         }
         // v1.2.12: columns that used to be written one call each after the
@@ -834,10 +832,8 @@ impl RuleRepository for PgRepository {
         let checks_group = u.check_owner_authorization && (resuming || u.device_group_in.is_some());
         // PostgreSQL has concurrent writers, so a resume — and, v1.2.12, any
         // write that re-checks the owner's authorization — locks the owner row
-        // before the rule. Same order as buy_plan and the authorization
-        // changes (user → rules), which lock that row first too: this edit
-        // runs entirely before or after them, so neither a stale active count
-        // nor a stale authorization can be acted on.
+        // before the rule, matching the authorization-update path's lock order
+        // (user → rules).
         let mut max_rules = 0i32;
         if resuming || checks_group {
             max_rules = sqlx::query_scalar(
@@ -1061,17 +1057,15 @@ impl RuleRepository for PgRepository {
 
     async fn list_active_for_config(&self, group_id: i64) -> Result<Vec<ForwardRule>, DbError> {
         // v0.4.11 PR3: REMOVED cross-owner defense filter. See SQLite impl comment.
-        // v1.0.8: FOUR gating conditions (banned, suspended, over-quota,
-        // expired). Mirrors the SQLite WHERE clause. PG uses now() for the
-        // expiry comparison; plan_expire_at is TEXT UTC 'YYYY-MM-DD HH:MM:SS'.
+        // Three gating conditions: banned, suspended, and over-quota.
+        // Mirrors the SQLite WHERE clause.
         let rules: Vec<ForwardRule> = sqlx::query_as(
             "SELECT fr.* FROM forward_rules fr \
              JOIN users u ON fr.uid = u.id \
              WHERE fr.device_group_in = $1 AND fr.paused = FALSE \
              AND u.banned = FALSE \
              AND u.suspended = FALSE \
-             AND (u.admin = TRUE OR u.traffic_limit = 0 OR u.traffic_used < u.traffic_limit) \
-             AND (u.admin = TRUE OR u.plan_expire_at IS NULL OR u.plan_expire_at > to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS'))",
+             AND (u.admin = TRUE OR u.traffic_limit = 0 OR u.traffic_used < u.traffic_limit)",
         )
         .bind(group_id)
         .fetch_all(&self.pool)

@@ -20,8 +20,8 @@
 </p>
 
 <p align="center">
-  Written in Rust with a React web UI. Manage TCP/UDP forwarding rules, device groups, traffic quotas,
-  billing plans, and live node telemetry from one lightweight panel.<br/>
+  Written in Rust with a React web UI. Manage TCP/UDP forwarding rules, device groups,
+  and live node telemetry from one lightweight panel.<br/>
   <strong>Panel ~7 MB + Node ~4 MB</strong> · Docker Compose · SQLite / PostgreSQL · amd64 &amp; arm64
 </p>
 
@@ -33,17 +33,16 @@
 - **Multi-target TCP/UDP forwarding** — Failover and round-robin load balancing, circuit breaker with automatic recovery, and domain targets that track DDNS updates.
 - **PROXY protocol & chained relays** — Preserve the real client IP across single-hop or node-to-node forwarding chains.
 - **Traffic & connection governance** — Per-rule upload/download rate limits, concurrent connection caps, shared node-wide file-descriptor budget, one-click diagnostics, and single / batch / scheduled rule restarts (dropping stale connections and rebuilding listeners).
-- **Loopback guard** — Node-side DNS-resolved loopback and link-local blocking for regular users' rules.
+- **Loopback guard** — Node-side DNS-resolved loopback and link-local blocking for forwarding rules.
 
 ### Node Fleet & Network Monitor
-- **Live node telemetry** — Real-time CPU (with model), memory, disk, upload/download rate, relay connections (plus admin-only host TCP/UDP counts on Linux), region detection, and Telegram / email offline alerts.
+- **Live node telemetry** — Real-time CPU (with model), memory, disk, upload/download rate, relay connections (plus admin-only host TCP/UDP counts on Linux), region detection, and Telegram offline alerts.
 - **One-click node upgrades** — Upgrade systemd forwarding nodes directly from the panel with zero SSH and a graceful 5-second connection drain.
 - **Network Monitor** — Scheduled multi-carrier TCP and ICMP probing per device group, tracking latency, packet loss, and slow handshakes in a comparison matrix with health overview cards, overall ranking, per-node trend focus, and recent-status strips.
 
-### Users, Billing & Traffic Analytics
-- **Plans & billing** — Self-service plan store, redeem-code balance top-ups, and configurable line-multiplier accounting (`(upload + download) × line rate`). Renewals stack; switching plans replaces cleanly.
-- **Per-rule & per-user traffic charts** — 1 / 7 / 30-day charts stacked by line so you can see exactly which route consumes quota.
-- **Flexible Device Groups & user admin** — Manage any user's rules, plan, password, or ban status; hide device groups; remove or replace nodes without losing rules.
+### Traffic Analytics & Device Groups
+- **Traffic charts** — 1 / 7 / 30-day charts stacked by line so you can see exactly which route consumes traffic.
+- **Flexible device groups** — Manage inbound and outbound groups, line rates, and nodes; hide device groups; remove or replace nodes without losing rules.
 
 ### Lightweight, Portable & Secure
 - **Minimal footprint** — Rust (Axum + Tokio + sqlx) backend and static node binary; runs smoothly on `linux/amd64` (including older CPUs without AVX2) and `linux/arm64`.
@@ -67,20 +66,10 @@ Full documentation and walkthroughs: **[relaypanel.dev](https://relaypanel.dev)*
     <td><a href="docs/screenshots/en/nodes.png"><img src="docs/screenshots/en/nodes.png" alt="Node Status" /></a></td>
   </tr>
   <tr>
-    <th width="50%">Forward Rules</th>
-    <th width="50%">Users</th>
+    <th colspan="2">Forward Rules</th>
   </tr>
   <tr>
-    <td><a href="docs/screenshots/en/rules.png"><img src="docs/screenshots/en/rules.png" alt="Forward Rules" /></a></td>
-    <td><a href="docs/screenshots/en/users.png"><img src="docs/screenshots/en/users.png" alt="Users" /></a></td>
-  </tr>
-  <tr>
-    <th width="50%">Plan Store</th>
-    <th width="50%">Plan Management</th>
-  </tr>
-  <tr>
-    <td><a href="docs/screenshots/en/shop.png"><img src="docs/screenshots/en/shop.png" alt="Plan Store" /></a></td>
-    <td><a href="docs/screenshots/en/plans.png"><img src="docs/screenshots/en/plans.png" alt="Plan Management" /></a></td>
+    <td colspan="2" align="center"><a href="docs/screenshots/en/rules.png"><img src="docs/screenshots/en/rules.png" alt="Forward Rules" /></a></td>
   </tr>
   <tr>
     <th colspan="2">Network Monitor</th>
@@ -90,7 +79,7 @@ Full documentation and walkthroughs: **[relaypanel.dev](https://relaypanel.dev)*
   </tr>
 </table>
 
-<sub>Lines, users, and addresses in the screenshots are fictional demo data. Click any image to view full size.</sub>
+<sub>Lines and addresses in the screenshots are fictional demo data. Click any image to view full size.</sub>
 
 ---
 

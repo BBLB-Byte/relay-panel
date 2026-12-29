@@ -5,7 +5,6 @@
 # Format: <test_name>  # <reason>
 
 # SQLite-only migration helpers — PG initialises via pg_schema.rs, no in-schema migrations.
-migration_creates_app_settings_table  # SQLite-only: Migration 25 idempotency test
 migration_adds_password_columns  # SQLite-only: Migration 26 idempotency test
 
 # PG-only revision test — the SQLite side is covered by its own migration list.

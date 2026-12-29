@@ -162,9 +162,9 @@ describe('rule filters are URL state', () => {
     await waitFor(() => expect(screen.getByTestId('qs').textContent).toBe(''));
   });
 
-  it('keeps owner_uid when a filter changes', async () => {
-    // owner_uid is how an admin arrives from the users page; losing it would
-    // silently switch which account's rules are being managed.
+  it('keeps a legacy owner_uid query parameter when a filter changes', async () => {
+    // Keep old bookmarked URLs working; losing owner_uid would silently switch
+    // which account's rules are being viewed.
     const user = userEvent.setup();
     renderPage('/rules?owner_uid=5');
     await waitFor(() => expect(screen.getByText('hk-web')).toBeInTheDocument());

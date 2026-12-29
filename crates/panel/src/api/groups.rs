@@ -123,10 +123,10 @@ pub async fn list_live_rates(
 ///
 /// v1.0.7: filtered by per-user device-group authorization (same logic as
 /// list_shared_groups), AND admin-hidden groups are dropped — this is the ONLY
-/// path that honors `hidden` (the node-status page). The rule dropdown / shop
-/// (list_shared_groups) intentionally keep listing hidden groups so existing and
-/// new rules work normally. For an admin, list_shared_groups is empty (admins
-/// use GET /nodes), so this returns an empty list for them too.
+/// path that honors `hidden` (the node-status page). The rule dropdown
+/// (list_shared_groups) intentionally keeps listing hidden groups so existing
+/// and new rules work normally. For an admin, list_shared_groups is empty
+/// (admins use GET /nodes), so this returns an empty list for them too.
 pub(crate) async fn visible_status_groups(
     state: &AppState,
     user: &AuthUser,
@@ -614,7 +614,6 @@ mod tests {
                     jwt_secret: "test-secret".into(),
                     public_dir: "public".into(),
                     public_panel_url: String::new(),
-                    registration_enabled: false,
                     cors_origins: vec![],
                     geoip_enabled: false,
                     geoip_cache_ttl: 604_800,
