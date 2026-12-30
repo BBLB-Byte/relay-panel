@@ -10,6 +10,8 @@ import {
   CloudServerOutlined,
   RadarChartOutlined,
   ClusterOutlined,
+  LinkOutlined,
+  ApartmentOutlined,
   UserOutlined,
   LogoutOutlined,
   LockOutlined,
@@ -65,6 +67,8 @@ export default function MainLayout() {
   const adminOnlyItems = [
     { key: '/latency', icon: <RadarChartOutlined />, label: t('networkMonitor') },
     { key: '/groups', icon: <ClusterOutlined />, label: t('deviceGroups') },
+    { key: '/connections', icon: <LinkOutlined />, label: t('liveConnections') },
+    { key: '/topology', icon: <ApartmentOutlined />, label: t('topology') },
     {
       key: 'grp-system',
       icon: <SettingOutlined />,
@@ -234,6 +238,8 @@ export default function MainLayout() {
     '/rules': t('myRules'),
     '/nodes': t('availableNodes'),
     '/latency': t('networkMonitor'),
+    '/connections': t('liveConnections'),
+    '/topology': t('topology'),
     '/groups': t('deviceGroups'),
     '/site-settings': t('siteSettings'),
     '/notify-settings': t('notifySettings'),

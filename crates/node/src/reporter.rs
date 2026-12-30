@@ -2,7 +2,8 @@ use crate::config::NodeConfig;
 use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
 use relay_shared::protocol::{
-    ApiResponse, DiskUsage, ListenerError, StatusReport, TrafficEntry, TrafficReport,
+    ApiResponse, ConnectionSnapshot, DiskUsage, ListenerError, StatusReport, TrafficEntry,
+    TrafficReport,
 };
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -340,6 +341,12 @@ fn new_batch_id() -> String {
 /// UDP has no connection-close event, so sessions expire by inactivity.
 pub const UDP_SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Upper bound on the number of live connections a node sends in one status
+/// report. A busy node can have thousands of sockets open; sending them all
+/// would bloat every 10-second status POST and the panel's KVS row. The list
+/// is a diagnostic view, so the longest-lived connections win the cut.
+pub const MAX_REPORTED_CONNECTIONS: usize = 500;
+
 /// Tracks the number of currently-active forwarded connections, for BOTH
 /// transport types, so the panel's "connections" column reflects real traffic:
 ///
@@ -355,16 +362,36 @@ pub const UDP_SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 ///
 /// `current()` reports `active_tcp + active_udp_sessions`.
 ///
+/// It also keeps a bounded per-connection detail table (rule / client /
+/// protocol / target / opened-at) that `snapshot()` exposes for the panel's
+/// live connection list. Detail tracking is O(1) per connection and never
+/// blocks forwarding.
+///
 /// This is entirely independent of the WebSocket control channel: it is read
 /// from the plain-HTTP `report_status` loop, so connection counts keep
 /// updating even if WS is down.
 ///
-/// Locking: TCP uses an `AtomicU64` (lock-free); UDP uses a sharded `DashMap`
-/// keyed by (client, rule), so a per-packet `udp_touch` takes only that shard's
-/// lock (v1.0.9) — never a process-wide lock that could block forwarding.
+/// Locking: TCP counts use an `AtomicU64` (lock-free); connection details and
+/// UDP sessions use sharded `DashMap`s, so a per-packet `udp_touch` takes only
+/// that shard's lock (v1.0.9) — never a process-wide lock.
 pub struct ConnectionTracker {
     tcp: Arc<AtomicU64>,
-    udp: DashMap<UdpSessionKey, Instant>,
+    /// Monotonic id source for TCP connection detail entries.
+    next_tcp_id: AtomicU64,
+    /// Open TCP/TLS/WS connections by id. Inserted when the per-connection
+    /// guard is created, removed when it drops.
+    tcp_details: Arc<DashMap<u64, TcpConnectionDetail>>,
+    udp: DashMap<UdpSessionKey, UdpSession>,
+}
+
+/// Details of one open TCP-ish (TCP / TLS / WS) connection.
+#[derive(Debug, Clone)]
+struct TcpConnectionDetail {
+    rule_id: i64,
+    client: SocketAddr,
+    protocol: &'static str,
+    target: Option<String>,
+    opened_at: Instant,
 }
 
 /// Identity of a single UDP "connection". A client's source port plus the
@@ -375,38 +402,96 @@ pub struct UdpSessionKey {
     pub rule_id: i64,
 }
 
+/// State kept for one active UDP session: when it was last seen (drives
+/// expiry), when it was opened (drives the reported age) and the target it
+/// was pinned to when the session was set up.
+#[derive(Debug, Clone)]
+pub struct UdpSession {
+    pub last_active: Instant,
+    pub opened_at: Instant,
+    pub target: Option<String>,
+}
+
 impl ConnectionTracker {
     pub fn new() -> Self {
         Self {
             tcp: Arc::new(AtomicU64::new(0)),
+            next_tcp_id: AtomicU64::new(1),
+            tcp_details: Arc::new(DashMap::new()),
             udp: DashMap::new(),
         }
     }
 
-    /// Increment the active TCP count and return a guard whose `Drop`
-    /// decrements it. Hand the guard to the per-connection task so the count
-    /// is correct no matter how that task ends (normal close, error, panic).
-    /// v1.2.5: open TCP connections only. Shutdown drains on this, not on
-    /// `current()`: UDP sessions end with their listener, but their entries
-    /// linger until the idle expiry prunes them, so counting them would hold
-    /// every shutdown for the full drain window.
+    /// Open TCP connections only. Shutdown drains on this, not on `current()`:
+    /// UDP sessions end with their listener, but their entries linger until
+    /// the idle expiry prunes them, so counting them would hold every shutdown
+    /// for the full drain window.
     pub fn tcp_active(&self) -> u64 {
         self.tcp.load(Ordering::Relaxed)
     }
 
+    /// Increment the active TCP count and return a guard whose `Drop`
+    /// decrements it. No detail record is kept: production connection paths
+    /// use `tcp_handle_with` so the live connection list can report them;
+    /// this count-only variant remains for tests.
+    #[cfg(test)]
     pub fn tcp_handle(&self) -> TcpConnectionGuard {
         let prev = self.tcp.fetch_add(1, Ordering::Relaxed);
         tracing::debug!("tcp connection opened, active={}", prev + 1);
         TcpConnectionGuard {
             tcp: self.tcp.clone(),
+            details: None,
+        }
+    }
+
+    /// Like [`Self::tcp_handle`], but also records the connection's rule,
+    /// client address and ingress protocol so `snapshot()` can report it in
+    /// the panel's live connection list. The caller should report the outbound
+    /// target via [`TcpConnectionGuard::set_target`] once the dial succeeds.
+    pub fn tcp_handle_with(
+        &self,
+        rule_id: i64,
+        client_addr: SocketAddr,
+        protocol: &'static str,
+    ) -> TcpConnectionGuard {
+        let prev = self.tcp.fetch_add(1, Ordering::Relaxed);
+        let id = self.next_tcp_id.fetch_add(1, Ordering::Relaxed);
+        self.tcp_details.insert(
+            id,
+            TcpConnectionDetail {
+                rule_id,
+                client: client_addr,
+                protocol,
+                target: None,
+                opened_at: Instant::now(),
+            },
+        );
+        tracing::debug!("tcp connection opened, active={}", prev + 1);
+        TcpConnectionGuard {
+            tcp: self.tcp.clone(),
+            details: Some((self.tcp_details.clone(), id)),
         }
     }
 
     /// Register or refresh a UDP session. Returns `true` if a NEW session was
     /// created (so the caller can emit an "opened" log) and `false` if an
-    /// existing session was merely refreshed. Lazily prunes expired sessions
-    /// belonging to ANY rule before inserting/refreshing.
+    /// existing session was merely refreshed.
     pub async fn udp_touch(&self, client_addr: SocketAddr, rule_id: i64) -> bool {
+        self.udp_touch_inner(client_addr, rule_id, None)
+    }
+
+    /// Register a new UDP session and pin the outbound `target` to it so the
+    /// live connection list can show where the session is being forwarded.
+    pub async fn udp_open(&self, client_addr: SocketAddr, rule_id: i64, target: String) -> bool {
+        self.udp_touch_inner(client_addr, rule_id, Some(target))
+    }
+
+    fn udp_touch_inner(
+        &self,
+        client_addr: SocketAddr,
+        rule_id: i64,
+        target: Option<String>,
+    ) -> bool {
         let key = UdpSessionKey {
             client_addr,
             rule_id,
@@ -415,13 +500,22 @@ impl ConnectionTracker {
         // lock, so per-packet touching doesn't serialize on a process-wide lock.
         // We do NOT prune here (an O(sessions) scan per packet); expiry is
         // handled by the periodic sweeper (udp_prune_expired) and current().
+        let now = Instant::now();
         let is_new = match self.udp.entry(key) {
             Entry::Occupied(mut e) => {
-                *e.get_mut() = Instant::now();
+                let s = e.get_mut();
+                s.last_active = now;
+                if let Some(t) = target {
+                    s.target = Some(t);
+                }
                 false
             }
             Entry::Vacant(e) => {
-                e.insert(Instant::now());
+                e.insert(UdpSession {
+                    last_active: now,
+                    opened_at: now,
+                    target,
+                });
                 true
             }
         };
@@ -470,16 +564,56 @@ impl ConnectionTracker {
         let udp = self.udp.len() as u32;
         tcp.saturating_add(udp)
     }
+
+    /// Bounded snapshot of the live connections for `StatusReport`: every open
+    /// TCP/TLS/WS connection and every active UDP session, longest-lived
+    /// first within each rule, capped at [`MAX_REPORTED_CONNECTIONS`].
+    pub fn snapshot(&self) -> Vec<ConnectionSnapshot> {
+        prune_expired(&self.udp);
+        let now = Instant::now();
+        let mut out: Vec<ConnectionSnapshot> = Vec::new();
+        for entry in self.tcp_details.iter() {
+            let d = entry.value();
+            out.push(ConnectionSnapshot {
+                id: format!("tcp-{}", entry.key()),
+                rule_id: d.rule_id,
+                protocol: d.protocol.to_string(),
+                client: d.client.to_string(),
+                target: d.target.clone(),
+                connected_secs: now.duration_since(d.opened_at).as_secs(),
+            });
+        }
+        for entry in self.udp.iter() {
+            let key = entry.key();
+            let s = entry.value();
+            out.push(ConnectionSnapshot {
+                id: format!("udp-{}-{}", key.rule_id, key.client_addr),
+                rule_id: key.rule_id,
+                protocol: "udp".to_string(),
+                client: key.client_addr.to_string(),
+                target: s.target.clone(),
+                connected_secs: now.duration_since(s.opened_at).as_secs(),
+            });
+        }
+        out.sort_by(|a, b| {
+            a.rule_id
+                .cmp(&b.rule_id)
+                .then_with(|| b.connected_secs.cmp(&a.connected_secs))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        out.truncate(MAX_REPORTED_CONNECTIONS);
+        out
+    }
 }
 
 /// Prune sessions whose `last_active` is older than the timeout. Returns how
 /// many were removed. `retain` runs per shard; `before`/`after` are read across
 /// shards without a global lock, so use saturating_sub in case a concurrent
 /// insert lands between the two reads.
-fn prune_expired(map: &DashMap<UdpSessionKey, Instant>) -> usize {
+fn prune_expired(map: &DashMap<UdpSessionKey, UdpSession>) -> usize {
     let now = Instant::now();
     let before = map.len();
-    map.retain(|_, last_active| now.duration_since(*last_active) < UDP_SESSION_TIMEOUT);
+    map.retain(|_, session| now.duration_since(session.last_active) < UDP_SESSION_TIMEOUT);
     let removed = before.saturating_sub(map.len());
     if removed > 0 {
         tracing::debug!(
@@ -491,21 +625,37 @@ fn prune_expired(map: &DashMap<UdpSessionKey, Instant>) -> usize {
     removed
 }
 
-/// RAII guard: dropping it decrements the active-TCP-connection counter. This
-/// guarantees the count is correct even if a connection task panics.
+/// RAII guard: dropping it decrements the active-TCP-connection counter (and
+/// removes this connection's detail record, if it has one). This guarantees
+/// the count is correct even if a connection task panics.
 pub struct TcpConnectionGuard {
     tcp: Arc<AtomicU64>,
+    details: Option<(Arc<DashMap<u64, TcpConnectionDetail>>, u64)>,
+}
+
+impl TcpConnectionGuard {
+    /// Record the outbound target this connection was dialed to. Called once
+    /// the dial succeeds; before that the live list shows the target as "-".
+    pub fn set_target(&self, target: impl Into<String>) {
+        if let Some((details, id)) = &self.details {
+            if let Some(mut d) = details.get_mut(id) {
+                d.target = Some(target.into());
+            }
+        }
+    }
 }
 
 impl Drop for TcpConnectionGuard {
     fn drop(&mut self) {
+        if let Some((details, id)) = &self.details {
+            details.remove(id);
+        }
         let prev = self.tcp.fetch_sub(1, Ordering::Relaxed);
         // fetch_sub returns the value before decrement, so the post-decrement
         // count is prev-1 (never underflows: every guard came from a +1).
         tracing::debug!("tcp connection closed, active={}", prev.saturating_sub(1));
     }
 }
-
 pub async fn report_traffic(config: &NodeConfig, counter: &TrafficCounter) {
     // One report at a time — see `TrafficCounter::report_lock`, which also
     // holds a batch still waiting for a definite answer.
@@ -1219,6 +1369,10 @@ pub async fn report_status(
     // the monitor until a report carrying them is accepted (below), so a failed
     // report just sends them again with the next one.
     let latency_samples = latency.pending();
+    // Live connection details for the panel's real-time connection list.
+    // Bounded by MAX_REPORTED_CONNECTIONS so a busy node cannot bloat the
+    // status report.
+    let connection_list = connections.snapshot();
 
     let report = StatusReport {
         cpu_usage: snap.cpu,
@@ -1271,6 +1425,7 @@ pub async fn report_status(
         latency: latency_samples.clone(),
         tcp_connections,
         udp_connections,
+        connections: connection_list,
     };
 
     // debug, not info: this runs every poll cycle (default 10s). Keeping it
@@ -1726,12 +1881,17 @@ mod tests {
         let tracker = ConnectionTracker::new();
         // Manually backdate a session to simulate "no traffic for longer than
         // the timeout" — we can't sleep 60s in a unit test.
+        let stale = Instant::now() - (UDP_SESSION_TIMEOUT + Duration::from_secs(1));
         tracker.udp.insert(
             UdpSessionKey {
                 client_addr: addr(6000),
                 rule_id: 7,
             },
-            Instant::now() - (UDP_SESSION_TIMEOUT + Duration::from_secs(1)),
+            UdpSession {
+                last_active: stale,
+                opened_at: stale,
+                target: None,
+            },
         );
         // The expired session must NOT be counted by current().
         assert_eq!(tracker.current().await, 0);
@@ -1760,6 +1920,33 @@ mod tests {
         tracker.udp_touch(addr(8000), 1).await;
         tracker.udp_touch(addr(8001), 1).await;
         assert_eq!(tracker.current().await, 4);
+    }
+
+    /// The live connection list: TCP connections carry rule / client /
+    /// protocol / target and disappear when their guard drops; UDP sessions
+    /// carry the target they were pinned to.
+    #[tokio::test]
+    async fn snapshot_reports_tcp_and_udp_connection_details() {
+        let tracker = ConnectionTracker::new();
+        let guard = tracker.tcp_handle_with(7, addr(9000), "tcp");
+        guard.set_target("10.0.0.9:443");
+        tracker.udp_open(addr(9001), 8, "10.0.0.10:53".into()).await;
+
+        let snap = tracker.snapshot();
+        assert_eq!(snap.len(), 2);
+        let tcp = snap.iter().find(|c| c.protocol == "tcp").unwrap();
+        assert_eq!(tcp.rule_id, 7);
+        assert_eq!(tcp.client, addr(9000).to_string());
+        assert_eq!(tcp.target.as_deref(), Some("10.0.0.9:443"));
+        let udp = snap.iter().find(|c| c.protocol == "udp").unwrap();
+        assert_eq!(udp.rule_id, 8);
+        assert_eq!(udp.client, addr(9001).to_string());
+        assert_eq!(udp.target.as_deref(), Some("10.0.0.10:53"));
+
+        drop(guard);
+        let snap = tracker.snapshot();
+        assert_eq!(snap.len(), 1, "a closed TCP connection must leave the list");
+        assert_eq!(snap[0].protocol, "udp");
     }
 
     /// Performance: applying a config with many rules must keep the listener

@@ -1,5 +1,5 @@
 import { Table, Select, Space, Button, Tag, Tooltip, message, Typography } from 'antd';
-import { ReloadOutlined } from '@ant-design/icons';
+import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import type { ApiEnvelope, AuditEntry, AuditLogResponse } from '../api/types';
@@ -47,6 +47,7 @@ const ACTIONS = [
   'traffic_policy_exceeded',
   'update_health_checks',
   'health_auto_restart',
+  'export_audit_log',
 ] as const;
 
 /** Actions that destroy something get a red tag, so a delete stands out when
@@ -81,6 +82,7 @@ export default function AuditLog() {
   const [loading, setLoading] = useState(false);
   const [action, setAction] = useState<string>('');
   const [page, setPage] = useState(1);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -105,6 +107,32 @@ export default function AuditLog() {
   }, [action, page, t]);
 
   useEffect(() => { load(); }, [load]);
+
+  /** Download the audit log as CSV (UTF-8 with BOM), honouring the current
+   *  action filter. The endpoint answers with the file body directly, so the
+   *  axios interceptor hands us a Blob. */
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const qs = action ? `?action=${encodeURIComponent(action)}` : '';
+      const blob = await api.get<unknown, Blob>(`/admin/audit-log/export${qs}`, {
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = action ? `relay-panel-audit-log-${action}.csv` : 'relay-panel-audit-log.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      message.success(t('auditExportDone'));
+    } catch {
+      message.error(t('auditExportFailed'));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   /** Translate an action key, falling back to the raw key so an action added
    *  on the backend before its label lands still renders something readable. */
@@ -197,6 +225,7 @@ export default function AuditLog() {
           ]}
         />
         <Button icon={<ReloadOutlined />} onClick={load}>{t('refresh')}</Button>
+        <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>{t('auditExport')}</Button>
         <Text type="secondary">{t('auditRetentionHint')}</Text>
       </Space>
       <Table

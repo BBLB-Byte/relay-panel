@@ -770,6 +770,33 @@ pub struct StatusReport {
     /// and active UDP sessions). Additive optional field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub udp_connections: Option<u32>,
+    /// Live forwarded connections snapshot (node-v1.3.x+): one entry per open
+    /// TCP/TLS/WS connection and per active UDP session, capped by the node so
+    /// the report stays small. Additive optional field — does NOT bump
+    /// CONFIG_PROTOCOL_VERSION. Older nodes omit it and the panel's live
+    /// connection page shows nothing for them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<ConnectionSnapshot>,
+}
+
+/// One live forwarded connection in a [StatusReport]. Reported by nodes that
+/// know how to track per-connection details (node-v1.3.x+); the panel joins it
+/// with rule/group/node names for the real-time connection list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionSnapshot {
+    /// Node-local identifier for the connection; stable while it stays open.
+    pub id: String,
+    /// The forwarding rule this connection belongs to.
+    pub rule_id: i64,
+    /// Ingress transport: "tcp" | "tls" | "ws" | "udp" (or any future name).
+    pub protocol: String,
+    /// Client side address, e.g. "203.0.113.5:51234".
+    pub client: String,
+    /// Connected outbound target ("ip:port"), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Seconds since the connection (or UDP session) was established.
+    pub connected_secs: u64,
 }
 
 /// One mounted disk filesystem in a [`StatusReport`]: bytes, not a percentage,

@@ -2,6 +2,19 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：功能增强批次（安全、运维与可视化）
+
+- 管理员安全中心：TOTP 两步验证、登录 IP 白名单、登录会话记录与强制下线、API Token（明文只在创建时返回一次，库内仅存 SHA-256）与敏感操作二次确认；新增 `/security-settings` 页面。
+- 配置备份与恢复：新增 `GET /api/v1/admin/config/export` 与 `POST /api/v1/admin/config/import`，可导出并恢复设备分组、隧道配置、转发规则及目标、站点设置、通知设置、延迟监控目标、全局流量策略和健康检查配置；默认隐藏 token 等敏感字段（可选包含），支持合并 / 覆盖两种恢复模式，覆盖前自动保存恢复点。
+- 全局流量自动控制：按整个服务器设置每日 / 每月流量上限，超额后暂停全部规则、统一限速或仅通知，支持周期自动清零；新增 `/traffic-control` 页面。该策略是全局单一策略，不按单条规则设置。
+- 健康检查增强：面板侧 HTTP / HTTPS / TCP / UDP 探测，连续失败达到阈值可自动重启关联规则；节点诊断补充在线状态、最后上报时间、监听错误、节点版本、配置协议兼容性与约 7 天在线率采样；新增 `/health-checks` 页面。
+- Prometheus 指标：新增 `/metrics` 与 `/api/v1/metrics`，输出规则流量、节点在线数、连接数、CPU / 内存、延迟与健康检查状态等只读聚合指标，不输出 token / 密码 / 会话明文。
+- 面板更新与回滚：面板更新状态增加可回滚版本信息，新增 `POST /api/v1/system/panel-update/rollback`；主机侧通过 systemd path unit 与 root 状态文件校验后回滚到上一版本，前端更新按钮增加“回滚到上一版本”。
+- 规则拖拽排序：转发规则新增 `sort_order` 字段（SQLite 迁移 51 / PostgreSQL 迁移 34）、`PUT /api/v1/rules/order` 接口与前端拖拽排序弹窗。
+- 流量与延迟热力图：仪表盘新增近 7 天流量热力图；延迟矩阵新增节点 × 目标延迟热力图（绿色 → 黄色 → 红色）。
+- 实时连接列表：节点状态上报新增连接快照（TCP / TLS / WS 连接与 UDP 会话的规则、协议、客户端、目标、已连接时长，单节点上限 500 条），面板新增 `GET /api/v1/admin/connections` 与 `/connections` 页面，可按规则、分组、节点、协议筛选并自动刷新；节点状态列表接口会剔除连接快照明细以保持响应精简。
+- 节点拓扑图：新增 `/topology` 页面，以 入口分组 → 转发规则 → 出口分组 三列流程图展示分组、节点在线状态与规则连线，直连规则的目标显示在规则卡片上。
+- 操作审计日志导出：新增 `GET /api/v1/admin/audit-log/export`，按当前动作筛选导出带 BOM 的 UTF-8 CSV，正确转义并防止表格公式注入；审计页面新增“导出 CSV”按钮，导出行为本身也会写入审计。
 ## 2026-12-30：发布预构建版本
 
 - 发布面板 Release `v1.3.10`，并推送公开的多架构 GHCR 镜像（`linux/amd64` + `linux/arm64`）。
@@ -86,7 +99,7 @@ bash scripts/release-check.sh panel 1.3.10
 bash scripts/release-check.sh node 1.3.6
 ```
 
-本次验证结果：前端类型检查、Lint、49 个测试文件共 754 项测试和生产构建全部通过；Rust 格式检查、Clippy 和 workspace 测试全部通过；`release-check.sh panel 1.3.10` 与 `release-check.sh node 1.3.6` 均为 0 FAIL；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过；一键安装自定义管理员用户名/密码测试和首次启动凭证测试通过。
+本次验证结果：前端类型检查、Lint、50 个测试文件共 762 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 657，共 953 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过。
 
 如修改了 Rust 代码，另外执行：
 

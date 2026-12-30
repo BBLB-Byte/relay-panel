@@ -906,3 +906,28 @@ export interface GroupLatencyResponse {
   target_id: number | null;
   series: GroupLatencySeries[];
 }
+
+/** v1.3.x: one live forwarded connection, from GET /admin/connections. */
+export interface LiveConnectionRow {
+  /** Node-local connection id (only unique per node). */
+  id: string;
+  group_id: number;
+  group_name: string;
+  node_id: string;
+  node_label?: string | null;
+  rule_id: number;
+  rule_name?: string | null;
+  /** Ingress transport: "tcp" | "tls" | "ws" | "udp". */
+  protocol: string;
+  client: string;
+  target?: string | null;
+  connected_secs: number;
+}
+
+/** v1.3.x: response of GET /admin/connections. */
+export interface LiveConnectionsResponse {
+  generated_at: string;
+  total: number;
+  online_nodes: number;
+  connections: LiveConnectionRow[];
+}

@@ -1111,6 +1111,10 @@ export const zhCN = {
   audit_health_auto_restart: '健康检查触发自动重启',
   auditTargetSettingsHealth: '健康检查设置',
   audit_reorder_rules: '调整规则顺序',
+  audit_export_audit_log: '导出审计日志',
+  auditExport: '导出 CSV',
+  auditExportDone: '审计日志已导出',
+  auditExportFailed: '导出审计日志失败',
 
   // 规则拖拽排序
   reorderRules: '拖拽排序',
@@ -1133,6 +1137,43 @@ export const zhCN = {
   latencyHeatmapUnsupported: '不支持该探测',
   latencyHeatmapLoss: '丢包',
   latencyHeatmapLost: '丢失',
+
+  // 实时连接
+  liveConnections: '实时连接',
+  connectionsLoadFailed: '加载实时连接失败',
+  connectionsSummary: '共 {total} 条连接 · 在线节点 {nodes} 个 · 更新于 {time}',
+  connectionsEmpty: '当前没有活动的转发连接（旧版本节点不上报连接详情）',
+  connectionsFilterRule: '按规则筛选',
+  connectionsFilterGroup: '按分组筛选',
+  connectionsFilterNode: '按节点筛选',
+  connectionsFilterProtocol: '按协议筛选',
+  connectionsGroup: '分组',
+  connectionsNode: '节点',
+  connectionsRule: '规则',
+  connectionsProtocol: '协议',
+  connectionsClient: '客户端地址',
+  connectionsTarget: '目标地址',
+  connectionsDuration: '已连接时长',
+
+  // 节点拓扑
+  topology: '节点拓扑',
+  topologyLoadFailed: '加载节点拓扑失败',
+  topologyEmpty: '暂无转发规则，无法绘制节点拓扑',
+  topologyHint: '分组框内的圆点表示节点在线状态，连线表示 入口分组 → 转发规则 → 出口分组 的转发路径；直连规则的目标显示在规则卡片上。',
+  topologyColIn: '入口分组',
+  topologyColRules: '转发规则',
+  topologyColOut: '出口分组',
+  topologyLegendOnline: '在线节点',
+  topologyLegendOffline: '离线节点',
+  topologyLegendPaused: '已暂停规则',
+  topologyKindIn: '入口',
+  topologyKindOut: '出口',
+  topologyKindMonitor: '监控',
+  topologyKindOther: '分组',
+  topologyPaused: '已暂停',
+  topologyNoNodes: '暂无节点',
+  topologyUnused: '未参与转发规则的分组',
+  topologyConnections: '{count} 个活动连接',
 };
 
 export type Dict = typeof zhCN;

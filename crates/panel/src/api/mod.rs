@@ -9,6 +9,7 @@ pub mod audit;
 pub mod auth;
 pub mod auth_throttle;
 pub mod config_backup;
+pub mod connections;
 pub mod diagnose;
 pub mod geoip;
 pub mod groups;
@@ -110,7 +111,13 @@ pub fn routes() -> Router<AppState> {
             axum::routing::delete(security::revoke_session),
         )
         // Prometheus exposition (also exposed at root /metrics in main.rs).
-        .route("/metrics", axum::routing::get(metrics::metrics)) // Panel-side health checks and node diagnostics.
+        .route("/metrics", axum::routing::get(metrics::metrics))
+        // v1.3.x: live connection list — each node's latest connection snapshot
+        // joined with rule / group / node-label names. Filterable by rule.
+        .route(
+            "/admin/connections",
+            axum::routing::get(connections::list_connections),
+        ) // Panel-side health checks and node diagnostics.
         .route(
             "/admin/health-checks",
             axum::routing::get(health_check::get_health_checks)
@@ -294,6 +301,11 @@ pub fn routes() -> Router<AppState> {
         // v1.2.4: admin audit trail (read side). AdminOnly inside the handler,
         // and never owner-scoped — the rows record who acted on whom.
         .route("/admin/audit-log", axum::routing::get(audit::get_audit_log))
+        // v1.3.x: CSV export of the audit trail (same action filter as the list).
+        .route(
+            "/admin/audit-log/export",
+            axum::routing::get(audit::export_audit_log),
+        )
         // v0.4.10: node status is owner-scoped (a user sees only nodes for
         // groups they own). Renamed /node_status → /nodes.
         .route("/nodes", axum::routing::get(stats::get_node_status))

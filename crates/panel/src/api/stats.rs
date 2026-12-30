@@ -339,6 +339,12 @@ pub async fn get_node_status(
             Ok(v) => v,
             Err(_) => continue,
         };
+        // v1.3.x: the live per-connection snapshot is only served by
+        // /admin/connections; drop it here so the node-status board (which
+        // returns every node's whole row) stays small.
+        if let Some(obj) = status.as_object_mut() {
+            obj.remove("connection_list");
+        }
 
         let group_entry = if groups_loaded {
             group_info.get(&group_id).cloned()

@@ -29,7 +29,7 @@ use tokio::net::{TcpListener, TcpStream};
 use crate::forwarder::cert_reloader::SharedTlsAcceptor;
 use crate::forwarder::limiter::RateLimit;
 use crate::forwarder::selector::TargetSelector;
-use crate::reporter::{ConnectionTracker, TrafficCounter};
+use crate::reporter::{ConnectionTracker, TcpConnectionGuard, TrafficCounter};
 
 /// Maximum time to wait for a TLS handshake to complete. A slow or malicious
 /// client that opens a TCP connection but never completes the handshake would
@@ -64,7 +64,7 @@ pub async fn start_tls_listener(
                 let tls_acceptor = Arc::clone(&tls_acceptor);
 
                 tokio::spawn(async move {
-                    let _guard = connections.tcp_handle();
+                    let _guard = connections.tcp_handle_with(rule_id, client_addr, "tls");
 
                     // Read the CURRENT acceptor from the shared slot (supports
                     // hot-reload: cert_reloader swaps this under the write
@@ -118,6 +118,7 @@ pub async fn start_tls_listener(
                         rate_limit,
                         counter,
                         rule_id,
+                        Some(&_guard),
                     )
                     .await
                     {
@@ -158,6 +159,7 @@ fn is_transient_accept_error(e: &std::io::Error) -> bool {
 /// Forward a decrypted TLS stream to the first available target. Identical
 /// pump logic to tcp.rs, but uses `tokio::io::split` instead of `into_split`
 /// (TlsStream is not a TcpStream and has no into_split).
+#[allow(clippy::too_many_arguments)]
 async fn handle_tls_connection<S>(
     inbound: S,
     client_addr: SocketAddr,
@@ -166,6 +168,7 @@ async fn handle_tls_connection<S>(
     rate_limit: RateLimit,
     counter: Arc<TrafficCounter>,
     rule_id: i64,
+    guard: Option<&TcpConnectionGuard>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
@@ -196,7 +199,11 @@ where
         }
     };
 
-    tracing::debug!("TLS: {} -> {}", client_addr, outbound.peer_addr()?);
+    let peer = outbound.peer_addr()?;
+    if let Some(g) = guard {
+        g.set_target(peer.to_string());
+    }
+    tracing::debug!("TLS: {} -> {}", client_addr, peer);
 
     // Bidirectional copy with traffic counting + per-rule rate limiting.
     // split() works on any AsyncRead+AsyncWrite; into_split() is TcpStream-specific.

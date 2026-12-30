@@ -31,7 +31,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::limiter::RateLimit;
 use super::selector::TargetSelector;
-use crate::reporter::{ConnectionTracker, TrafficCounter};
+use crate::reporter::{ConnectionTracker, TcpConnectionGuard, TrafficCounter};
 
 /// Max payload we accept in a single WS frame, to stop a malicious peer from
 /// forcing us to buffer an arbitrarily large frame (§8.5 of the design doc:
@@ -95,7 +95,7 @@ pub async fn start_ws_listener(
         tokio::spawn(async move {
             // RAII guard identical to the TCP path: increments the active count
             // on entry, decrements on drop (covers normal close, error, panic).
-            let _guard = connections.tcp_handle();
+            let _guard = connections.tcp_handle_with(rule_id, client_addr, "ws");
             if let Err(e) = handle_ws_connection(
                 inbound,
                 client_addr,
@@ -105,6 +105,7 @@ pub async fn start_ws_listener(
                 counter,
                 rule_id,
                 &expected_path,
+                Some(&_guard),
             )
             .await
             {
@@ -182,6 +183,7 @@ async fn handle_ws_connection(
     counter: Arc<TrafficCounter>,
     rule_id: i64,
     expected_path: &str,
+    guard: Option<&TcpConnectionGuard>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Upgrade the raw TCP stream to a WebSocket, validating the request path
     // against the configured ws_path during the handshake. A request to the
@@ -221,7 +223,11 @@ async fn handle_ws_connection(
             return Err("no target available".into());
         }
     };
-    tracing::debug!("WS: {} -> {}", client_addr, outbound.peer_addr()?);
+    let peer = outbound.peer_addr()?;
+    if let Some(g) = guard {
+        g.set_target(peer.to_string());
+    }
+    tracing::debug!("WS: {} -> {}", client_addr, peer);
 
     // Split the target TCP stream into owned read/write halves so the two pump
     // arms can run concurrently without borrowing the same TcpStream.
@@ -390,6 +396,7 @@ mod tests {
                 counter_for_listener,
                 42,
                 "/relay",
+                None,
             )
             .await
             .ok();
@@ -474,6 +481,7 @@ mod tests {
                 counter,
                 7,
                 "/relay",
+                None,
             )
             .await
             .ok();
@@ -523,6 +531,7 @@ mod tests {
                 counter,
                 9,
                 "/relay",
+                None,
             )
             .await
             .ok();

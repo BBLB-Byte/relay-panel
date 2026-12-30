@@ -9,7 +9,7 @@ use relay_shared::protocol::{ProxyProtocolConfig, ProxyProtocolVersion};
 use super::gate::RuleGate;
 use super::limiter::RateLimit;
 use super::selector::TargetSelector;
-use crate::reporter::{ConnectionTracker, TrafficCounter};
+use crate::reporter::{ConnectionTracker, TcpConnectionGuard, TrafficCounter};
 
 /// v1.2.0: how often the "rule is at its connection cap" warning may be logged
 /// per listener. A rule sitting at its cap rejects on EVERY accept, so an
@@ -131,7 +131,7 @@ pub async fn serve_tcp_listener(
                     // RAII guard: increments the active-TCP count on create,
                     // decrements on drop (end of task — normal close, error, or
                     // panic). Guarantees the count is correct even on abrupt close.
-                    let _guard = connections.tcp_handle();
+                    let _guard = connections.tcp_handle_with(rule_id, client_addr, "tcp");
                     // v1.2.0: holds this connection's slot in the rule's cap;
                     // drops with the task however it ends, including when the
                     // select! below takes the cancellation branch.
@@ -165,6 +165,7 @@ pub async fn serve_tcp_listener(
                             source_ipv4,
                             &proxy_protocol,
                             block_local_targets,
+                            Some(&_guard),
                         ) => {
                             if let Err(e) = r {
                                 tracing::debug!("TCP connection error: {}", e);
@@ -272,6 +273,7 @@ async fn handle_tcp_connection(
     source_ipv4: Option<Ipv4Addr>,
     proxy_protocol: &ProxyProtocolConfig,
     block_local_targets: bool,
+    guard: Option<&TcpConnectionGuard>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // node-v1.2.9: who the connection is really from, and where it was really
     // headed. Normally the socket's own peer and local addresses; behind
@@ -360,7 +362,11 @@ async fn handle_tcp_connection(
         }
     };
 
-    tracing::debug!("TCP: {} -> {}", real_client, outbound.peer_addr()?);
+    let peer = outbound.peer_addr()?;
+    if let Some(g) = guard {
+        g.set_target(peer.to_string());
+    }
+    tracing::debug!("TCP: {} -> {}", real_client, peer);
 
     // node-v1.2.9: the header first, before any client byte. Not billed: it is
     // the relay's own control data, a few dozen bytes per connection.

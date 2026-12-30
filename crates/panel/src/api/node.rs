@@ -538,6 +538,11 @@ pub async fn report_status(
             // privilege). Recomputed from every report, so it clears itself
             // once the node can.
             "latency_unsupported": screened.unsupported,
+            // v1.3.x: live forwarded connections reported by the node (capped
+            // by the node at MAX_REPORTED_CONNECTIONS). Served only by
+            // /admin/connections; get_node_status strips it so the node-status
+            // board response stays small.
+            "connection_list": req.connections,
         });
         // Status persistence is best-effort: the original used .ok() to swallow
         // any DB error so a transient failure never broke the report cycle.
@@ -974,6 +979,7 @@ mod tests {
             latency: Vec::new(),
             tcp_connections: None,
             udp_connections: None,
+            connections: Vec::new(),
         };
         let Json(resp) = report_status(State(state.clone()), h, Json(req)).await;
         assert_eq!(resp.code, 401, "missing token → business 401, not HTTP 401");
@@ -1072,6 +1078,7 @@ mod tests {
             latency: Vec::new(),
             tcp_connections: None,
             udp_connections: None,
+            connections: Vec::new(),
         };
         let Json(resp) =
             report_status(State(state.clone()), auth_headers("tok-A"), Json(req)).await;
@@ -1442,6 +1449,7 @@ mod tests {
                 latency: Vec::new(),
                 tcp_connections: None,
                 udp_connections: None,
+                connections: Vec::new(),
             };
             let Json(resp) =
                 report_status(State(state.clone()), auth_headers("tok-A"), Json(req)).await;
@@ -1484,6 +1492,7 @@ mod tests {
             latency: Vec::new(),
             tcp_connections: Some(48),
             udp_connections: Some(15),
+            connections: Vec::new(),
         };
         let Json(resp) =
             report_status(State(state.clone()), auth_headers("tok-A"), Json(req)).await;

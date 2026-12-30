@@ -597,7 +597,9 @@ pub async fn serve_udp_listener(
                 tokio::spawn(relay.run(stop));
             }
 
-            connections_c.udp_touch(src, rule_id).await;
+            connections_c
+                .udp_open(src, rule_id, target.to_string())
+                .await;
             if !rate_limit_c.try_acquire_upload(payload.len() as u64).await {
                 return;
             }
