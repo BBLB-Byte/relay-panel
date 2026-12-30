@@ -2,9 +2,15 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：发布预构建版本
+
+- 发布面板 Release `v1.3.10`，并推送公开的多架构 GHCR 镜像（`linux/amd64` + `linux/arm64`）。
+- 发布节点 Release `node-v1.3.6`，附带 `relay-node-linux-amd64`、`relay-node-linux-arm64` 及 SHA256 校验文件。
+- 一键安装脚本默认拉取 GHCR 预构建镜像，不再在服务器本机编译；仍保留 `RELAYPANEL_BUILD_LOCAL=1` 本地源码构建方式。
+
 ## 2026-12-30：一键安装与默认端口调整
 
-- 完善 `install.sh` 一键安装脚本：要求 root 运行，自动安装依赖，克隆到 `/opt/relay-panel-bblb`，默认启用 `RELAYPANEL_BUILD_LOCAL=1` 本地源码构建并执行 `deploy.sh`。
+- 完善 `install.sh` 一键安装脚本：要求 root 运行，自动安装依赖，克隆到 `/opt/relay-panel-bblb`，默认拉取 GHCR 预构建镜像并执行 `deploy.sh`；需要本地源码构建时可设置 `RELAYPANEL_BUILD_LOCAL=1`。
 - 一键安装支持 `--username` / `--password` 参数，也会在终端提示输入；后端支持 `ADMIN_USERNAME`，并可把自定义首次密码设为无需强制改密的初始密码。
 - 将默认安装目录改为私有化路径 `/opt/relay-panel-bblb`，并支持通过 `RELAYPANEL_INSTALL_DIR` 覆盖。
 - 安装完成后直接输出访问地址、管理员用户名和初始密码。

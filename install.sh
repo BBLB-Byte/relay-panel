@@ -18,8 +18,8 @@
 # id / image digest that GitHub itself reported.
 #
 # The repository is public, so this one-line form needs no GitHub credentials.
-# The installer defaults to a local source build because GHCR images may not be
-# published yet. Set RELAYPANEL_BUILD_LOCAL=0 to pull GHCR images when available.
+# The installer defaults to pulling the published GHCR images. Set
+# RELAYPANEL_BUILD_LOCAL=1 only when you need a local source build.
 #
 # Running it again on an installed panel updates it (fast-forward only).
 #
@@ -368,7 +368,7 @@ if [ ! -f deploy.sh ]; then
 fi
 
 chmod +x deploy.sh
-export RELAYPANEL_BUILD_LOCAL="${RELAYPANEL_BUILD_LOCAL:-1}"
+export RELAYPANEL_BUILD_LOCAL="${RELAYPANEL_BUILD_LOCAL:-0}"
 if [ "$RELAYPANEL_BUILD_LOCAL" = "1" ]; then
     info "Starting deploy.sh (local source build) ..."
 else

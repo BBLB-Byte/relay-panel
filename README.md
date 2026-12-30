@@ -43,7 +43,7 @@ Debian / Ubuntu 服务器可直接执行：
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置、构建并启动面板，并在完成后输出访问地址和管理员登录信息。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并拉取预构建镜像启动面板（无需本机编译），完成后输出访问地址和管理员登录信息。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
 
 不传参数时，脚本会在终端提示输入管理员用户名和密码；直接回车则用户名使用 `admin`，密码自动生成。也可以直接指定：
 
@@ -63,11 +63,13 @@ git clone https://github.com/BBLB-Byte/relay-panel.git
 cd relay-panel
 ```
 
-在仓库目录内构建并启动。`RELAYPANEL_BUILD_LOCAL=1` 会直接使用当前仓库构建镜像，不依赖尚未发布的 GHCR 镜像：
+在仓库目录内启动。默认直接拉取已发布的 GHCR 预构建镜像；如需从源码构建，可使用 `RELAYPANEL_BUILD_LOCAL=1`：
 
 ```bash
-sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+sudo ./deploy.sh
 ```
+
+源码构建：`sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh`。
 
 `deploy.sh` 会自动生成 `.env`、启动面板并检查 `/api/v1/health`。未设置自定义管理员密码时，首次启动的随机密码会打印在面板日志中：也可以手动在 `.env` 中设置 `ADMIN_USERNAME` 和 `ADMIN_INITIAL_PASSWORD`。
 
@@ -86,22 +88,14 @@ docker compose exec panel relaypanel-entrypoint ./relay-panel reset-admin-passwo
 ### 接入转发节点
 
 1. 登录面板，进入 **设备分组** → **新建分组**，复制节点令牌。
-2. 在节点服务器上，可以先用本仓库直接构建：
-
-```bash
-git clone https://github.com/BBLB-Byte/relay-panel.git
-cd relay-panel
-cargo build --release -p relay-node
-```
-
-仓库已公开，也可以通过本仓库的安装脚本安装（需要已有节点 Release 资产；当前尚未发布 Release 时请使用上面的本地构建方式）：
+2. 在节点服务器上，使用本仓库安装脚本下载已发布的节点 Release（amd64 / arm64）：
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <node-token> -u https://<你的面板域名>
 ```
 
-> 如果服务器无法访问 GitHub Raw，请使用本地克隆构建。
+> 如果服务器无法访问 GitHub Raw，也可以克隆仓库后执行 `cargo build --release -p relay-node` 本地构建。
 
 详细配置见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)、[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) 和 [docs/NODE.zh-CN.md](docs/NODE.zh-CN.md)。
 
@@ -126,10 +120,10 @@ bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/s
 ```bash
 cd /opt/relay-panel-bblb
 git pull --quiet
-sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+sudo ./deploy.sh
 ```
 
-仓库已公开；待通过 Release 工作流发布 `ghcr.io/bblb-byte/relay-panel-*` 镜像后，也可以去掉 `RELAYPANEL_BUILD_LOCAL=1`，直接拉取镜像升级。
+GHCR 多架构镜像已发布（面板 `v1.3.10`、节点 `node-v1.3.6`），默认直接拉取预构建镜像升级；如需本地源码构建，使用 `sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh`。
 
 ## 文档导航
 

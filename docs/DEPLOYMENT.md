@@ -18,7 +18,7 @@ only supported runtime.
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并默认启用本地源码构建（`RELAYPANEL_BUILD_LOCAL=1`）后运行 `deploy.sh`。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前尚未发布 GHCR 镜像，因此默认使用源码构建。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并拉取预构建的 GHCR 多架构镜像后运行 `deploy.sh`（无需本机编译）。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前已发布面板 `v1.3.10` 与节点 `node-v1.3.6`。
 
 不传参数时会在终端提示输入管理员用户名和密码（直接回车则用户名为 `admin`、密码随机生成）。也可以直接指定：
 
@@ -36,10 +36,10 @@ curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.
 ```bash
 git clone https://github.com/BBLB-Byte/relay-panel.git /opt/relay-panel-bblb
 cd /opt/relay-panel-bblb
-sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+sudo ./deploy.sh
 ```
 
-`deploy.sh` 会按需安装 Docker、生成密钥、构建镜像并检查面板健康接口。
+`deploy.sh` 会按需安装 Docker、生成密钥、拉取预构建镜像并检查面板健康接口；如需本地源码构建，使用 `sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh`。
 
 ## Prerequisites
 
@@ -62,12 +62,10 @@ Two ways to run the stack:
 
 | Mode | What it does | When to use |
 |------|-------------|-------------|
-| **Source build** | Builds images locally from source (`docker-compose.yaml`). | Development, offline servers, custom modifications, or before GHCR images are published. |
-| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Available after this repository publishes GHCR images. |
+| **Source build** | Builds images locally from source (`docker-compose.yaml`). | Development, offline servers, custom modifications, or explicit `RELAYPANEL_BUILD_LOCAL=1`. |
+| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Published for `v1.3.10` / `node-v1.3.6` (`linux/amd64` + `linux/arm64`); default mode. |
 
-`install.sh` 默认使用源码构建；手动运行 `deploy.sh` 时可用以下方式选择：
-- 默认 → 预构建镜像（`docker-compose.release.yaml`，需已有 GHCR 镜像）
-- `RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh` → 源码构建（`docker-compose.yaml`）
+`install.sh` 和 `deploy.sh` 默认拉取预构建镜像；需要本地源码构建时设置 `RELAYPANEL_BUILD_LOCAL=1`。
 
 ---
 
@@ -91,7 +89,7 @@ cd relay-panel
 cargo build --release -p relay-node
 ```
 
-After node releases are published, use the installer from this repository:
+Node release `node-v1.3.6` is published. Use the installer from this repository:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
