@@ -273,6 +273,11 @@ pub fn routes() -> Router<AppState> {
             "/admin/latency/groups",
             axum::routing::get(admin::get_latency_groups),
         )
+        // 内置的常用延迟探测目标（延迟监控设置里一键添加）。
+        .route(
+            "/admin/latency/presets",
+            axum::routing::get(admin::get_latency_presets),
+        )
         .route(
             "/admin/nodes/{node_id}/latency",
             axum::routing::get(admin::get_node_latency),

@@ -766,6 +766,16 @@ export interface LatencyConfig {
   targets: LatencyTarget[];
 }
 
+/** One of the panel's built-in latency probes (GET /admin/latency/presets).
+ *  Same shape as a configurable target minus the server-assigned ids. */
+export interface LatencyPreset {
+  name: string;
+  carrier: 'telecom' | 'unicom' | 'mobile' | 'other';
+  kind: 'tcp' | 'icmp';
+  host: string;
+  port: number | null;
+}
+
 /** One bucket of a series. `avg`/`min`/`max` are null when every probe in the
  *  bucket was lost; `loss` is a percentage (0–100). `ts` is unix seconds. */
 export interface LatencyPoint {

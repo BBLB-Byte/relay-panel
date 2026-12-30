@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Dropdown, Empty, Input, InputNumber, Popconfirm, Select, Space, Spin, Tooltip, Typography, message } from 'antd';
-import { ClearOutlined, CopyOutlined, DeleteOutlined, HolderOutlined, PlusOutlined } from '@ant-design/icons';
+import { ClearOutlined, CopyOutlined, DeleteOutlined, HolderOutlined, PlusOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import {
   DndContext,
   KeyboardSensor,
@@ -19,7 +19,8 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import api from '../api/client';
-import type { ApiEnvelope, LatencyConfig } from '../api/types';
+import type { MenuProps } from 'antd';
+import type { ApiEnvelope, LatencyConfig, LatencyPreset } from '../api/types';
 import { useI18n } from '../i18n/context';
 import {
   CARRIERS,
@@ -57,6 +58,23 @@ function rowsFrom(cfg: LatencyConfig): TargetRow[] {
     host: t.host,
     port: t.port,
   }));
+}
+
+/** Same probe whatever it is called: host + kind + port. Used to skip a
+ *  built-in target that is already in the list (under any name). */
+function probeKey(host: string, kind: string, port: number | null): string {
+  return `${host.trim().toLowerCase()}|${kind}|${kind === 'icmp' ? '' : (port ?? '')}`;
+}
+
+function rowFromPreset(preset: LatencyPreset, key: string): TargetRow {
+  return {
+    key,
+    name: preset.name,
+    carrier: preset.carrier,
+    kind: preset.kind,
+    host: preset.host,
+    port: preset.kind === 'icmp' ? null : preset.port,
+  };
 }
 
 interface RowProps {
@@ -217,6 +235,9 @@ export default function LatencySettings({ groupId, copySources, onSaved, onClear
   const [showErrors, setShowErrors] = useState(false);
   const [removedSaved, setRemovedSaved] = useState(false);
   const nextKey = useRef(0);
+  /** The panel's built-in probe targets (empty when the list cannot be
+   *  loaded — the manual target editor still works without them). */
+  const [presets, setPresets] = useState<LatencyPreset[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -240,6 +261,22 @@ export default function LatencySettings({ groupId, copySources, onSaved, onClear
   useEffect(() => {
     load();
   }, [load]);
+
+  // Built-in presets are loaded once; a failure only hides the 内置目标 menu.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.get<unknown, ApiEnvelope<LatencyPreset[]>>('/admin/latency/presets');
+        if (!cancelled && res.code === 0 && Array.isArray(res.data)) setPresets(res.data);
+      } catch {
+        /* the manual target editor keeps working without presets */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -271,6 +308,38 @@ export default function LatencySettings({ groupId, copySources, onSaved, onClear
         },
       ];
     });
+  };
+
+  /** Append one built-in preset as a new (unsaved) target row. Skips a probe
+   *  that is already in the list and respects the target limit. */
+  const addPreset = (preset: LatencyPreset) => {
+    setRows((cur) => {
+      if (cur.length >= LATENCY_MAX_TARGETS) return cur;
+      const key = probeKey(preset.host, preset.kind, preset.port);
+      if (cur.some((r) => probeKey(r.host, r.kind, r.port) === key)) return cur;
+      nextKey.current += 1;
+      return [...cur, rowFromPreset(preset, `new-${nextKey.current}`)];
+    });
+  };
+
+  /** Add every built-in preset that is not in the list yet (up to the limit). */
+  const addAllPresets = () => {
+    const next = [...rows];
+    let added = 0;
+    for (const preset of presets) {
+      if (next.length >= LATENCY_MAX_TARGETS) break;
+      const key = probeKey(preset.host, preset.kind, preset.port);
+      if (next.some((r) => probeKey(r.host, r.kind, r.port) === key)) continue;
+      nextKey.current += 1;
+      next.push(rowFromPreset(preset, `new-${nextKey.current}`));
+      added += 1;
+    }
+    if (added === 0) {
+      message.info(t('latencyBuiltinAllAdded'));
+      return;
+    }
+    setRows(next);
+    message.success(t('latencyBuiltinAdded').replace('{count}', String(added)));
   };
 
   const change = (key: string, patch: Partial<TargetRow>) =>
@@ -385,6 +454,32 @@ export default function LatencySettings({ groupId, copySources, onSaved, onClear
 
   const full = rows.length >= LATENCY_MAX_TARGETS;
   const otherSources = (copySources ?? []).filter((s) => s.id !== groupId && s.targets > 0);
+  const presentProbes = new Set(rows.map((r) => probeKey(r.host, r.kind, r.port)));
+  const missingPresets = presets.filter(
+    (p) => !presentProbes.has(probeKey(p.host, p.kind, p.port)),
+  );
+  const presetMenuItems: MenuProps['items'] = [
+    {
+      key: '__all__',
+      icon: <ThunderboltOutlined />,
+      label:
+        missingPresets.length > 0
+          ? t('latencyAddAllBuiltin').replace('{count}', String(missingPresets.length))
+          : t('latencyBuiltinAllAdded'),
+      disabled: full || missingPresets.length === 0,
+      onClick: addAllPresets,
+    },
+    { type: 'divider' },
+    ...presets.map((preset, i) => {
+      const added = presentProbes.has(probeKey(preset.host, preset.kind, preset.port));
+      return {
+        key: `preset-${i}`,
+        label: `${preset.name} · ${preset.host}:${preset.port ?? ''}${added ? ` ${t('latencyBuiltinAlreadyAdded')}` : ''}`,
+        disabled: added || full,
+        onClick: () => addPreset(preset),
+      };
+    }),
+  ];
 
   return (
     <div data-testid="latency-settings">
@@ -426,6 +521,11 @@ export default function LatencySettings({ groupId, copySources, onSaved, onClear
               {rows.length} / {LATENCY_MAX_TARGETS}
             </Text>
           </Space>
+          {presets.length > 0 ? (
+            <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 6 }}>
+              {t('latencyBuiltinHint')}
+            </Text>
+          ) : null}
 
           {rows.length === 0 ? (
             <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('latencyNoTargetsYet')} />
@@ -450,6 +550,13 @@ export default function LatencySettings({ groupId, copySources, onSaved, onClear
             <Button icon={<PlusOutlined />} onClick={add} disabled={full || copying}>
               {t('latencyAddTarget')}
             </Button>
+            {presets.length > 0 ? (
+              <Dropdown menu={{ items: presetMenuItems }} trigger={['click']} disabled={saving || copying}>
+                <Button icon={<ThunderboltOutlined />} data-testid="latency-builtin-targets" disabled={saving || copying}>
+                  {t('latencyBuiltinTargets')}
+                </Button>
+              </Dropdown>
+            ) : null}
             {otherSources.length > 0 ? (
               <Dropdown
                 disabled={copying || saving}

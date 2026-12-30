@@ -204,6 +204,17 @@ pub async fn delete_node_latency_history(
     }
 }
 
+/// GET /api/v1/admin/latency/presets
+///
+/// 内置的常用探测目标（北京 / 上海 / 广东 × 电信 / 联通 / 移动）。延迟监控
+/// 设置页用它展示「内置目标」菜单：可以一键添加全部，也可以逐个添加，之后仍然
+/// 可以继续添加自定义目标。只读，仅管理员可见。
+pub async fn get_latency_presets(
+    _admin: AdminOnly,
+) -> Json<ApiResponse<Vec<latency::BuiltinLatencyTarget>>> {
+    Json(ApiResponse::success(latency::BUILTIN_TARGETS.to_vec()))
+}
+
 /// Every group that has targets, with how many: what the node-status page
 /// needs to decide where to show the monitor button and icon.
 pub async fn get_latency_groups(
@@ -573,6 +584,55 @@ mod tests {
         AdminOnly { user_id: 1 }
     }
 
+    /// 内置目标清单接口：返回全部内置探测目标（含 北京移动 这一条），并且和
+    /// 存储层接受的格式一致。
+    #[tokio::test]
+    async fn presets_endpoint_lists_the_builtin_targets() {
+        let Json(resp) = get_latency_presets(admin()).await;
+        assert_eq!(resp.code, 0);
+        let list = resp.data.expect("presets list present");
+        assert_eq!(list.len(), latency::BUILTIN_TARGETS.len());
+        let bj = list
+            .iter()
+            .find(|p| p.name == "北京移动")
+            .expect("北京移动 is a built-in target");
+        assert_eq!(bj.host, "bj-cm-v4.ip.zstaticcdn.com");
+        assert_eq!(bj.carrier, "mobile");
+        assert_eq!(bj.kind, "tcp");
+        assert_eq!(bj.port, Some(80));
+    }
+
+    /// 新建分组后立即写入内置目标，并设置默认探测间隔：下一个请求读配置就能
+    /// 看到 9 个内置目标。
+    #[tokio::test]
+    async fn created_group_is_seeded_with_builtin_targets() {
+        let (state, _pool) = test_state().await;
+        // SCHEMA_SQL 已内置 admin 用户（id=1），create_group 直接可用。
+        let Json(resp) = crate::api::admin::create_group(
+            admin(),
+            State(state.clone()),
+            Json(relay_shared::protocol::CreateGroupRequest {
+                name: "内置目标测试".into(),
+                group_type: relay_shared::protocol::GroupType::In,
+                connect_host: "1.2.3.4".into(),
+                port_range: "20000-30000".into(),
+                owner_uid: None,
+                rate: None,
+                hidden: None,
+            }),
+        )
+        .await;
+        assert_eq!(resp.code, 0, "{}", resp.message);
+        let group_id = resp.data.expect("group returned").id;
+        let Json(view) =
+            get_group_latency_config(admin(), State(state.clone()), Path(group_id)).await;
+        assert_eq!(view.code, 0);
+        let view = view.data.expect("config view");
+        assert_eq!(view.targets.len(), latency::BUILTIN_TARGETS.len());
+        assert_eq!(view.interval_secs, 10);
+        assert_eq!(view.targets[0].name, latency::BUILTIN_TARGETS[0].name);
+        assert!(view.targets.iter().any(|t| t.name == "北京移动"));
+    }
     fn target(name: &str, host: &str, port: Option<i64>) -> TargetRequest {
         TargetRequest {
             id: None,

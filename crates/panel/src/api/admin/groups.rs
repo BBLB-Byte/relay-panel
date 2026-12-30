@@ -57,6 +57,20 @@ pub async fn create_group(
     .await
     {
         Ok(g) => {
+            // 新分组默认带上内置探测目标（北京 / 上海 / 广东 × 电信 / 联通 /
+            // 移动），开箱即可在延迟监控里看到数据；管理员可以随时在延迟
+            // 监控设置里删除、修改或追加自定义目标。内置目标写入失败只记
+            // 日志，不影响分组创建本身。
+            let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            if let Err(e) =
+                crate::service::latency::seed_builtin_targets(state.db.as_ref(), g.id, &now).await
+            {
+                tracing::warn!(
+                    "create_group: seeding built-in latency targets for group {} failed: {}",
+                    g.id,
+                    e
+                );
+            }
             crate::service::audit::record(
                 &state,
                 Some(admin.user_id),

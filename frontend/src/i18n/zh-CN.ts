@@ -909,7 +909,12 @@ export const zhCN = {
   latencyCopyFromGroup: '从其他分组复制',
   latencyCopyFromGroupLoaded: '已从「{name}」复制 {count} 个目标，点击保存生效',
   latencyCopyFromGroupFailed: '读取分组监控配置失败',
-
+  latencyBuiltinTargets: '内置目标',
+  latencyAddAllBuiltin: '一键添加全部内置目标（{count} 个）',
+  latencyBuiltinAllAdded: '内置目标已全部添加',
+  latencyBuiltinAdded: '已添加 {count} 个内置目标，点击保存生效',
+  latencyBuiltinAlreadyAdded: '（已添加）',
+  latencyBuiltinHint: '已内置常用运营商（电信 / 联通 / 移动）的探测节点，点「内置目标」可一键添加全部或逐个添加；也可继续用「添加目标」自定义。',
   // 安全设置与两步验证
   securitySettings: '安全设置',
   securityIntro: '集中管理两步验证、登录 IP 白名单、登录会话和 API Token。修改敏感配置前会再次确认。',

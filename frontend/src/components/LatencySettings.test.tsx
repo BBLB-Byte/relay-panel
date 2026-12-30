@@ -6,7 +6,7 @@ const { mockGet, mockPut, mockDelete } = vi.hoisted(() => ({ mockGet: vi.fn(), m
 vi.mock('../api/client', () => ({ default: { get: mockGet, put: mockPut, delete: mockDelete } }));
 
 import LatencySettings from './LatencySettings';
-import type { LatencyConfig, LatencyTarget } from '../api/types';
+import type { LatencyConfig, LatencyPreset, LatencyTarget } from '../api/types';
 import { I18nContext } from '../i18n/context';
 import { zhCN } from '../i18n/zh-CN';
 
@@ -77,6 +77,84 @@ beforeEach(() => {
 // Saving shows antd's message toasts; src/test/setup.ts closes them and lets
 // React's scheduler drain after every test, so nothing runs after jsdom is gone.
 
+const presets: LatencyPreset[] = [
+  { name: '北京移动', carrier: 'mobile', kind: 'tcp', host: 'bj-cm-v4.ip.zstaticcdn.com', port: 80 },
+  { name: '上海联通', carrier: 'unicom', kind: 'tcp', host: 'sh-cu-v4.ip.zstaticcdn.com', port: 80 },
+  { name: '广东电信', carrier: 'telecom', kind: 'tcp', host: 'gd-ct-v4.ip.zstaticcdn.com', port: 80 },
+];
+
+/** Mock the two GETs the settings panel makes: its own config and the
+ *  built-in preset list. */
+function mockConfigAndPresets(cfg: LatencyConfig, list: LatencyPreset[] = presets) {
+  mockGet.mockImplementation((url: string) => {
+    if (url === '/admin/latency/presets') return Promise.resolve(ok(list));
+    if (url === '/admin/groups/5/latency/config') return Promise.resolve(ok(cfg));
+    return Promise.resolve({ code: 500, message: 'unexpected url', data: null });
+  });
+}
+
+describe('LatencySettings built-in targets', () => {
+  it('adds every missing built-in target in one click, as new unsaved rows', async () => {
+    mockConfigAndPresets(config([]));
+    render(
+      <I18nContext.Provider value={realT}>
+        <LatencySettings groupId={5} onSaved={onSaved} />
+      </I18nContext.Provider>,
+    );
+    await screen.findByText(zhCN.latencyNoTargetsYet);
+    const triggerBtn = await screen.findByTestId('latency-builtin-targets');
+    expect(triggerBtn).toHaveTextContent(zhCN.latencyBuiltinTargets);
+
+    await userEvent.click(triggerBtn);
+    await userEvent.click(await screen.findByText('一键添加全部内置目标（3 个）'));
+
+    expect(screen.getByTestId('latency-row-0')).toBeInTheDocument();
+    expect(screen.getByTestId('latency-row-2')).toBeInTheDocument();
+    expect(rowFields(0).name.value).toBe('北京移动');
+    expect(rowFields(0).host.value).toBe('bj-cm-v4.ip.zstaticcdn.com');
+    expect(rowFields(0).port.value).toBe('80');
+    expect(rowFields(2).name.value).toBe('广东电信');
+    // Nothing is persisted until Save; the rows carry no id.
+    expect(mockPut).not.toHaveBeenCalled();
+    await clickSave();
+    await waitFor(() => expect(mockPut).toHaveBeenCalledTimes(1));
+    expect(mockPut.mock.calls[0][1].targets).toEqual([
+      { name: '北京移动', carrier: 'mobile', kind: 'tcp', host: 'bj-cm-v4.ip.zstaticcdn.com', port: 80 },
+      { name: '上海联通', carrier: 'unicom', kind: 'tcp', host: 'sh-cu-v4.ip.zstaticcdn.com', port: 80 },
+      { name: '广东电信', carrier: 'telecom', kind: 'tcp', host: 'gd-ct-v4.ip.zstaticcdn.com', port: 80 },
+    ]);
+  });
+
+  it('skips built-ins already in the list and lets a single preset be added', async () => {
+    mockConfigAndPresets(config([
+      target(1, { name: '北京移动', carrier: 'mobile', host: 'bj-cm-v4.ip.zstaticcdn.com', port: 80 }),
+    ]));
+    render(
+      <I18nContext.Provider value={realT}>
+        <LatencySettings groupId={5} />
+      </I18nContext.Provider>,
+    );
+    await screen.findByTestId('latency-row-0');
+
+    await userEvent.click(await screen.findByTestId('latency-builtin-targets'));
+    // The "add all" entry counts only the ones still missing (2 of 3).
+    expect(await screen.findByText('一键添加全部内置目标（2 个）')).toBeInTheDocument();
+    // 北京移动 is already there: its entry says so and cannot be clicked again.
+    expect(screen.getByText(/北京移动 · bj-cm-v4\.ip\.zstaticcdn\.com:80 （已添加）/)).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByText('上海联通 · sh-cu-v4.ip.zstaticcdn.com:80'));
+
+    expect(screen.getByTestId('latency-row-1')).toBeInTheDocument();
+    expect(rowFields(1).name.value).toBe('上海联通');
+    expect(rowFields(1).host.value).toBe('sh-cu-v4.ip.zstaticcdn.com');
+    await clickSave();
+    await waitFor(() => expect(mockPut).toHaveBeenCalledTimes(1));
+    expect(mockPut.mock.calls[0][1].targets).toEqual([
+      { id: 1, name: '北京移动', carrier: 'mobile', kind: 'tcp', host: 'bj-cm-v4.ip.zstaticcdn.com', port: 80 },
+      { name: '上海联通', carrier: 'unicom', kind: 'tcp', host: 'sh-cu-v4.ip.zstaticcdn.com', port: 80 },
+    ]);
+  });
+});
 describe('LatencySettings clear history', () => {
   /** The confirmation's own button: it carries the same label as the one that opened it. */
   const confirmButton = async () => {

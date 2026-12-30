@@ -2,6 +2,13 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：延迟监控内置探测目标
+
+- 延迟监控新增 9 个内置探测目标（来自提供的「目标.txt」）：北京 / 上海 / 广东 × 电信 / 联通 / 移动 的 zstaticcdn 探测节点，TCP 80 端口。
+- 新建分组时自动写入这套内置目标并设置默认探测间隔（10 秒），开箱即可看到延迟数据。
+- 已有分组可在「设备分组 → 延迟监控」设置里点「内置目标」→「一键添加全部内置目标（N 个）」或逐个添加；与已有目标重复的探测（按主机 + 类型 + 端口判断）会自动跳过，目标上限仍为 16 个。
+- 新增 `GET /api/v1/admin/latency/presets` 返回内置目标清单；前端 `LatencySettings` 新增「内置目标」菜单。
+- 原有「添加目标」自定义方式保持不变；内置目标与自定义目标在存储、探测和展示上完全一致，可随时修改或删除。
 ## 2026-12-30：发布 1.4.0（面板 v1.4.0 / 节点 node-v1.4.0）
 
 - 面板与节点版本统一更新为 `1.4.0`：`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`crates/node/Cargo.toml`、`scripts/relay-node-install.sh`（`SCRIPT_VERSION`）、`docker-compose.release.yaml` 镜像标签、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`。

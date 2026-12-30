@@ -100,6 +100,126 @@ pub const MAX_NAME_CHARS: usize = 32;
 pub const MAX_HOST_LEN: usize = 253;
 pub const CARRIERS: [&str; 4] = ["telecom", "unicom", "mobile", "other"];
 
+/// One built-in probe target of the latency monitor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct BuiltinLatencyTarget {
+    pub name: &'static str,
+    /// "telecom" | "unicom" | "mobile"
+    pub carrier: &'static str,
+    /// "tcp" | "icmp"
+    pub kind: &'static str,
+    pub host: &'static str,
+    /// TCP port; `None` for an ICMP target (there is none of those today).
+    pub port: Option<i32>,
+}
+
+/// 内置的常用探测目标：北京 / 上海 / 广东 × 电信 / 联通 / 移动 的公共探测节点
+/// （zstaticcdn），TCP 80 端口探测。
+///
+/// 新建的分组会自动带上这一套目标（见 `seed_builtin_targets`），已有分组可以在
+/// 延迟监控设置里点「内置目标」一键添加；无论内置还是自定义，存储、探测和展示
+/// 完全一样，管理员可以随意修改或删除。
+pub const BUILTIN_TARGETS: [BuiltinLatencyTarget; 9] = [
+    BuiltinLatencyTarget {
+        name: "北京移动",
+        carrier: "mobile",
+        kind: "tcp",
+        host: "bj-cm-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "上海联通",
+        carrier: "unicom",
+        kind: "tcp",
+        host: "sh-cu-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "广东电信",
+        carrier: "telecom",
+        kind: "tcp",
+        host: "gd-ct-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "北京电信",
+        carrier: "telecom",
+        kind: "tcp",
+        host: "bj-ct-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "北京联通",
+        carrier: "unicom",
+        kind: "tcp",
+        host: "bj-cu-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "上海电信",
+        carrier: "telecom",
+        kind: "tcp",
+        host: "sh-ct-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "广东联通",
+        carrier: "unicom",
+        kind: "tcp",
+        host: "gd-cu-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "上海移动",
+        carrier: "mobile",
+        kind: "tcp",
+        host: "sh-cm-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+    BuiltinLatencyTarget {
+        name: "广东移动",
+        carrier: "mobile",
+        kind: "tcp",
+        host: "gd-cm-v4.ip.zstaticcdn.com",
+        port: Some(80),
+    },
+];
+
+/// The built-in targets as repository inputs (`id: None` — new rows; the
+/// repository assigns ids on save).
+pub fn builtin_target_inputs() -> Vec<LatencyTargetInput> {
+    BUILTIN_TARGETS
+        .iter()
+        .map(|b| LatencyTargetInput {
+            id: None,
+            name: b.name.to_string(),
+            carrier: b.carrier.to_string(),
+            kind: b.kind.to_string(),
+            host: b.host.to_string(),
+            port: b.port,
+        })
+        .collect()
+}
+
+/// 给新建的分组写入内置探测目标，并把探测间隔设为默认值（10 秒）。
+///
+/// 只在创建分组时调用：新分组开箱即带一套可用的探测目标，管理员可以随时在
+/// 延迟监控设置里删除、修改或继续追加自定义目标。失败由调用方记录并忽略，
+/// 不影响分组本身的创建。
+pub async fn seed_builtin_targets(
+    db: &dyn Repository,
+    group_id: i64,
+    now: &str,
+) -> Result<usize, DbError> {
+    let inputs = builtin_target_inputs();
+    let saved = db
+        .replace_latency_targets(group_id, now, &inputs)
+        .await?
+        .unwrap_or_default();
+    set_interval(db, group_id, LATENCY_DEFAULT_INTERVAL_SECS).await?;
+    Ok(saved.len())
+}
+
 /// A reported minute is accepted when it started no later than now and no
 /// more than this long ago. Wide enough for a node that was cut off from the
 /// panel for a few minutes and re-sends what it kept; narrow enough that a
@@ -1080,6 +1200,40 @@ mod tests {
         }
     }
 
+    /// 内置探测目标必须全部通过和自定义目标相同的校验：主机合法、运营商在
+    /// 已知集合里、TCP 带合法端口、没有重复主机。
+    #[test]
+    fn builtin_targets_pass_validation_and_are_unique() {
+        assert_eq!(BUILTIN_TARGETS.len(), 9);
+        let req = PutConfigRequest {
+            interval_secs: i64::from(LATENCY_DEFAULT_INTERVAL_SECS),
+            targets: BUILTIN_TARGETS
+                .iter()
+                .map(|b| TargetRequest {
+                    id: None,
+                    name: b.name.to_string(),
+                    carrier: b.carrier.to_string(),
+                    kind: b.kind.to_string(),
+                    host: b.host.to_string(),
+                    port: b.port.map(i64::from),
+                })
+                .collect(),
+        };
+        let (_, inputs) = validate_config(&req).expect("built-in targets must be valid");
+        assert_eq!(inputs.len(), BUILTIN_TARGETS.len());
+        let mut hosts: Vec<&str> = BUILTIN_TARGETS.iter().map(|b| b.host).collect();
+        hosts.sort_unstable();
+        hosts.dedup();
+        assert_eq!(hosts.len(), BUILTIN_TARGETS.len(), "hosts must be unique");
+        for (b, input) in BUILTIN_TARGETS.iter().zip(inputs.iter()) {
+            assert_eq!(input.name, b.name);
+            assert_eq!(input.carrier, b.carrier);
+            assert_eq!(input.kind, b.kind);
+            assert_eq!(input.host, b.host);
+            assert_eq!(input.port, b.port);
+            assert!(input.id.is_none(), "built-ins are seeded as new rows");
+        }
+    }
     #[test]
     fn hosts_must_be_an_address_or_a_name() {
         for ok in [
