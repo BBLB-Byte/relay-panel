@@ -40,6 +40,9 @@ const ACTIONS = [
   'revoke_session',
   'revoke_all_sessions',
   'import_config',
+  'update_traffic_policy',
+  'reset_traffic_period',
+  'traffic_policy_exceeded',
 ] as const;
 
 /** Actions that destroy something get a red tag, so a delete stands out when

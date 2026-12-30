@@ -31,6 +31,7 @@ pub struct ConfigBackup {
     pub site: Option<SiteConfig>,
     pub notify: Option<notify::NotifyConfig>,
     pub latency: Vec<LatencyBackup>,
+    pub traffic_policy: Option<crate::service::traffic_control::TrafficPolicy>,
 }
 
 impl Default for ConfigBackup {
@@ -46,6 +47,7 @@ impl Default for ConfigBackup {
             site: None,
             notify: None,
             latency: Vec::new(),
+            traffic_policy: None,
         }
     }
 }
@@ -105,6 +107,10 @@ pub async fn export(db: &dyn Repository, include_secrets: bool) -> Result<Config
         .list_rules(&ResourceScope::All)
         .await
         .map_err(|e| format!("读取转发规则失败：{e}"))?;
+    let traffic_policy = {
+        let policy = crate::service::traffic_control::load_policy(db).await;
+        policy.enabled.then_some(policy)
+    };
     let site = match db.get(SITE_CONFIG_KEY).await.map_err(|e| e.to_string())? {
         Some(raw) => serde_json::from_str::<SiteConfig>(&raw).ok(),
         None => None,
@@ -161,6 +167,7 @@ pub async fn export(db: &dyn Repository, include_secrets: bool) -> Result<Config
         site,
         notify,
         latency: latency_out,
+        traffic_policy,
     })
 }
 
@@ -597,6 +604,15 @@ pub async fn import(
         }
     }
 
+    if let Some(policy) = &backup.traffic_policy {
+        let normalized = policy
+            .clone()
+            .normalized()
+            .map_err(|e| format!("恢复流量控制策略失败：{e}"))?;
+        crate::service::traffic_control::save_policy(db, &normalized)
+            .await
+            .map_err(|e| format!("保存流量控制策略失败：{e}"))?;
+    }
     if let Some(site) = &backup.site {
         let sanitized = site.sanitized();
         let raw = serde_json::to_string(&sanitized).map_err(|e| e.to_string())?;

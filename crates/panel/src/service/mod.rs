@@ -14,4 +14,5 @@ pub mod rules;
 pub mod security;
 pub mod site;
 pub mod traffic;
+pub mod traffic_control;
 pub mod users;

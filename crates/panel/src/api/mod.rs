@@ -22,6 +22,7 @@ pub mod security_headers;
 pub mod site;
 pub mod stats;
 pub mod system;
+pub mod traffic_control;
 pub mod ws;
 
 #[derive(Clone)]
@@ -106,7 +107,16 @@ pub fn routes() -> Router<AppState> {
             "/admin/security/sessions/{id}",
             axum::routing::delete(security::revoke_session),
         )
-        // v0.4.10: rules are now owner-scoped and usable by any authenticated
+        // Panel-wide traffic auto control.
+        .route(
+            "/admin/traffic-control",
+            axum::routing::get(traffic_control::get_traffic_control)
+                .put(traffic_control::update_traffic_control),
+        )
+        .route(
+            "/admin/traffic-control/reset",
+            axum::routing::post(traffic_control::reset_traffic_control),
+        ) // v0.4.10: rules are now owner-scoped and usable by any authenticated
         // user (the handler folds the caller's ResourceScope into every query).
         // Moved out of /admin/* — the path no longer implies an admin guard.
         .route(

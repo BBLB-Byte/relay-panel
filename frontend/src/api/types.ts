@@ -477,6 +477,29 @@ export interface ConfigImportSummary {
   latency_groups_restored: number;
   settings_restored: boolean;
 }
+export interface TrafficPolicy {
+  enabled: boolean;
+  period: 'daily' | 'monthly';
+  limit_bytes: number;
+  action: 'pause' | 'throttle' | 'notify';
+  throttle_upload_mbps: number;
+  throttle_download_mbps: number;
+}
+
+export interface TrafficUsageView {
+  period_key: string;
+  used_bytes: number;
+  limit_bytes: number;
+  over_limit: boolean;
+  last_exceeded_at: string | null;
+}
+
+export interface TrafficControlView {
+  policy: TrafficPolicy;
+  usage: TrafficUsageView;
+  rules_total: number;
+  rules_paused: number;
+}
 
 // === v0.4.8: rule diagnosis ===  === v0.4.9: TCP-only + panel→ingress probe ===
 

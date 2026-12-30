@@ -203,7 +203,10 @@ pub async fn report_traffic(
     )
     .await
     {
-        Ok(()) => Json(ApiResponse::success(())),
+        Ok(()) => {
+            handle_traffic_controls(&state, &req.reports).await;
+            Json(ApiResponse::success(()))
+        }
         Err(crate::service::traffic::TrafficReportError::Unavailable) => {
             // Uniform 403 — identical for "missing" and "foreign". Do NOT echo
             // which rule_id or why.
@@ -229,6 +232,88 @@ pub async fn report_traffic(
     }
 }
 
+fn human_bytes(bytes: u64) -> String {
+    const KB: f64 = 1024.0;
+    const MB: f64 = KB * 1024.0;
+    const GB: f64 = MB * 1024.0;
+    let v = bytes as f64;
+    if v >= GB {
+        format!("{:.2} GB", v / GB)
+    } else if v >= MB {
+        format!("{:.2} MB", v / MB)
+    } else if v >= KB {
+        format!("{:.2} KB", v / KB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+async fn handle_traffic_controls(state: &AppState, reports: &[TrafficEntry]) {
+    let events =
+        match crate::service::traffic_control::apply_report(state.db.as_ref(), reports).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!("traffic control: applying report failed: {}", e);
+                return;
+            }
+        };
+    if events.is_empty() {
+        return;
+    }
+    let notify_cfg = state
+        .db
+        .get(crate::service::notify::NOTIFY_CONFIG_KEY)
+        .await
+        .ok()
+        .flatten()
+        .map(|raw| crate::service::notify::NotifyConfig::from_json(Some(&raw)))
+        .unwrap_or_default();
+    let mut changed = false;
+    for event in events {
+        let action_label = match event.action.as_str() {
+            "pause" => "暂停全部转发规则",
+            "throttle" => "降低全部规则限速",
+            _ => "仅通知",
+        };
+        let detail = format!(
+            "{} 周期服务器总流量已达到 {} / {}，动作：{}（影响 {} 条规则）",
+            event.period_key,
+            human_bytes(event.used_bytes),
+            human_bytes(event.limit_bytes.max(0) as u64),
+            action_label,
+            event.affected_rules
+        );
+        crate::service::audit::record(
+            state,
+            None,
+            "traffic_policy_exceeded",
+            "panel",
+            "traffic",
+            &detail,
+        )
+        .await;
+        if notify_cfg.any_channel_enabled() {
+            let text = format!("RelayPanel 流量提醒：{detail}");
+            let report = crate::service::notify::send_all(&notify_cfg, &text).await;
+            crate::service::notify::record_report(
+                state.db.as_ref(),
+                "traffic_limit",
+                None,
+                &report,
+            )
+            .await;
+        }
+        if event.rule_changed {
+            changed = true;
+        }
+    }
+    if changed {
+        state
+            .node_connections
+            .broadcast_all(r#"{"type":"config_changed"}"#)
+            .await;
+    }
+}
 /// Longest node-reported display string kept (the CPU model; real ones are
 /// well under 64 characters).
 const MAX_DISPLAY_TEXT: usize = 128;
