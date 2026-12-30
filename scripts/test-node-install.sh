@@ -271,12 +271,12 @@ reset_curl
 route() { case "$1" in "$BIN.sha256") echo "ok:<html>blocked</html>" ;; "$G$BIN.sha256") echo "ok:$SHA  x" ;; *) echo "exit:7" ;; esac; }
 if run_fetch "sha256" "$BIN.sha256" "$OUT.sha256" small valid_sha256_file; then bad "sha256: a non-hash must not fall through to a public source"; else ok "sha256: a non-hash page does not fall through to a public source"; fi
 eq "sha256: ... public not asked" "$BIN.sha256" "$(urls)"
-case "$msgs" in *"unexpected content"*) ok "sha256: says why" ;; *) bad "sha256: reason missing: $msgs" ;; esac
+case "$msgs" in *"内容异常"*) ok "sha256: says why" ;; *) bad "sha256: reason missing: $msgs" ;; esac
 
 reset_curl
 route() { echo "exit:63"; }
 run_fetch "sha256" "$BIN.sha256" "$OUT.sha256" small valid_sha256_file || true
-case "$msgs" in *"too large"*) ok "sha256: curl exit 63 is reported as too large" ;; *) bad "sha256: reason: $msgs" ;; esac
+case "$msgs" in *"文件过大"*) ok "sha256: curl exit 63 is reported as too large" ;; *) bad "sha256: reason: $msgs" ;; esac
 
 # The program (large): any source when the sha256 is known, verified against it.
 EXPECTED_SHA256="$ELF_SHA"
@@ -285,7 +285,7 @@ route() { case "$1" in "$G$BIN") echo "ok:$ELF" ;; *) echo "exit:7" ;; esac; }
 if run_fetch "relay-node" "$BIN" "$OUT" large valid_program_file; then ok "binary: direct cannot connect, public mirror works"; else bad "binary: expected success via gh-proxy.com"; fi
 eq "binary: content" "$ELF" "$(cat "$OUT")"
 eq "binary: remembered the working source" "1" "$PREFERRED_MIRROR"
-case "$msgs" in *"direct failed (cannot connect)"*"downloaded via gh-proxy.com"*) ok "binary: says why it moved on and where it landed" ;; *) bad "binary: messages: $msgs" ;; esac
+case "$msgs" in *"direct 失败（无法连接）"*"已通过 gh-proxy.com 下载"*) ok "binary: says why it moved on and where it landed" ;; *) bad "binary: messages: $msgs" ;; esac
 case "$msgs" in *https://*) bad "binary: a full URL was printed: $msgs" ;; *) ok "binary: no full URL in the output" ;; esac
 first="$(head -n1 "$CURL_ARGS")"
 case "$first" in
@@ -299,19 +299,19 @@ route() { case "$1" in "$F$BIN") echo "ok:$ELF" ;; "$G$BIN") echo "http:404" ;; 
 run_fetch "relay-node" "$BIN" "$OUT" large valid_program_file || bad "binary: expected success via the last source"
 eq "binary: falls through the list in order" "$BIN $G$BIN $F$BIN" "$(urls)"
 case "$msgs" in *"HTTP 404"*) ok "binary: HTTP failure is reported" ;; *) bad "binary: HTTP reason missing: $msgs" ;; esac
-case "$msgs" in *"too slow or timed out"*) ok "binary: timeout is reported" ;; *) bad "binary: timeout reason missing: $msgs" ;; esac
+case "$msgs" in *"速度太慢或超时"*) ok "binary: timeout is reported" ;; *) bad "binary: timeout reason missing: $msgs" ;; esac
 
 reset_curl
 route() { case "$1" in "$BIN") echo "ok:<html>blocked</html>" ;; "$G$BIN") echo "ok:" ;; "$F$BIN") echo "ok:$ELF" ;; *) echo "exit:7" ;; esac; }
 run_fetch "relay-node" "$BIN" "$OUT" large valid_program_file || bad "binary: expected success after skipping bad content"
-case "$msgs" in *"unexpected content"*"empty response"*) ok "binary: an error page or empty body counts as a failed source" ;; *) bad "binary: messages: $msgs" ;; esac
+case "$msgs" in *"内容异常"*"空响应"*) ok "binary: an error page or empty body counts as a failed source" ;; *) bad "binary: messages: $msgs" ;; esac
 eq "binary: ... and the next source is used" "2" "$PREFERRED_MIRROR"
 
 # (c) a tampered program (valid ELF, wrong hash) from a public source: rejected, next source tried
 reset_curl
 route() { case "$1" in "$G$BIN") echo "ok:$EVIL" ;; "$F$BIN") echo "ok:$ELF" ;; *) echo "exit:7" ;; esac; }
 run_fetch "relay-node" "$BIN" "$OUT" large valid_program_file || bad "binary: expected success from the next source"
-case "$msgs" in *"gh-proxy.com failed (sha256 mismatch)"*) ok "binary: tampered copy from a public source is rejected as a sha256 mismatch" ;; *) bad "binary: messages: $msgs" ;; esac
+case "$msgs" in *"gh-proxy.com 失败（sha256 不匹配）"*) ok "binary: tampered copy from a public source is rejected as a sha256 mismatch" ;; *) bad "binary: messages: $msgs" ;; esac
 eq "binary: ... the genuine copy from the next source is what is kept" "$ELF" "$(cat "$OUT")"
 eq "binary: ... and the sha256 was never requested while downloading" "0" "$(grep -c '\.sha256$' "$CURL_LOG" || true)"
 
@@ -426,7 +426,7 @@ set_routes "$G$BIN.sha256" "body:$TMP/tampered.sha256" "$G$BIN" "body:$TAMPERED"
 if run_installer; then bad "installer: installed although no trusted source gave the sha256"; else ok "installer: no trusted sha256 -> refuses to install (fails closed)"; fi
 eq "installer: ... nothing but the direct hash URL was requested" "$BIN.sha256" "$(asked)"
 if [ ! -e "$TMP/opt/inst/relay-node" ] && [ ! -e "$TMP/opt/inst/relay-node.tmp" ]; then ok "installer: ... no program file left behind"; else bad "installer: a program file exists"; fi
-if grep -q "Could not get the sha256" "$TMP/run.out" && grep -q "(tried: direct)" "$TMP/run.out" \
+if grep -q "无法从 GitHub 本身获取版本" "$TMP/run.out" && grep -q "尝试的线路：direct" "$TMP/run.out" \
     && grep -q "RELAY_NODE_BASE_URL" "$TMP/run.out" && grep -q "SKIP_CHECKSUM" "$TMP/run.out"; then
     ok "installer: ... the message says what was tried and what to do"
 else
@@ -438,7 +438,7 @@ if grep -Eq 'https://(gh-proxy\.com|ghfast\.top)/' "$TMP/run.out"; then bad "ins
 set_routes "$BIN.sha256" "body:$TMP/genuine.sha256" "$BIN" "http:404" "$G$BIN" "body:$TAMPERED" "$F$BIN" "body:$GENUINE"
 if run_installer; then ok "installer: tampered copy from one public source, genuine from the next -> installed"; else bad "installer: expected success: $(tail -n5 "$TMP/run.out")"; fi
 if cmp -s "$TMP/opt/inst/relay-node" "$GENUINE"; then ok "installer: ... and the genuine one is installed"; else bad "installer: wrong program installed"; fi
-grep -q "gh-proxy.com failed (sha256 mismatch)" "$TMP/run.out" && ok "installer: ... the mismatch is reported" || bad "installer: mismatch not reported"
+grep -q "gh-proxy.com 失败（sha256 不匹配）" "$TMP/run.out" && ok "installer: ... the mismatch is reported" || bad "installer: mismatch not reported"
 
 set_routes "$BIN.sha256" "body:$TMP/genuine.sha256" "$BIN" "http:404" "$G$BIN" "body:$TAMPERED" "$F$BIN" "body:$TAMPERED"
 if run_installer; then bad "installer: installed a tampered program"; else ok "installer: only tampered copies -> refuses to install"; fi

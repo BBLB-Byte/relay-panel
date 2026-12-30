@@ -13,6 +13,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
+Works with panel v1.4.0. The config protocol is unchanged (still version 4), so
+an older panel keeps working — it simply ignores the new connection snapshot.
+
+### Added
+
+- **Live connection snapshot**: every status report now carries a bounded list
+  of the node's open forwarded connections — TCP / TLS / WS connections and
+  active UDP sessions, each with its rule id, ingress protocol, client address,
+  outbound target and how long it has been open (longest-lived first within each
+  rule, at most 500 entries per node). The panel's new 实时连接 page reads it;
+  forwarding and traffic accounting are unchanged.
+- UDP sessions now remember the target they were pinned to, so their snapshot
+  entry shows the outbound destination as well.
+
+### Changed
+
+- The default `PANEL_URL` (when unset) is now `http://127.0.0.1:9851` (was
+  `18888`), matching the panel's new default port.
+- `scripts/relay-node-install.sh` prompts, usage text and summary are now in
+  Chinese.
+
 ## [1.3.6] - 2026-12-17
 
 Runs against any current panel (still protocol version 4); the panel does not

@@ -2,6 +2,12 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：发布 1.4.0（面板 v1.4.0 / 节点 node-v1.4.0）
+
+- 面板与节点版本统一更新为 `1.4.0`：`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`crates/node/Cargo.toml`、`scripts/relay-node-install.sh`（`SCRIPT_VERSION`）、`docker-compose.release.yaml` 镜像标签、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`。
+- `CHANGELOG.md` 新增 `## [1.4.0] - 2026-12-30` 面板发布说明，`CHANGELOG-NODE.md` 新增 `## [1.4.0] - 2026-12-30` 节点发布说明。
+- `scripts/relay-node-install.sh` 的安装提示、用法帮助与完成摘要改为中文，`scripts/test-node-install.sh` 对应断言同步更新。
+- 推送标签 `v1.4.0` 与 `node-v1.4.0` 触发 GitHub Actions 构建并发布 GHCR 多架构镜像（`ghcr.io/bblb-byte/relay-panel-panel:1.4.0`、`ghcr.io/bblb-byte/relay-panel-node:1.4.0`）和对应 GitHub Release。
 ## 2026-12-30：中文安装提示、一键升级脚本与每日流量报表
 
 - `install.sh` 与 `deploy.sh` 的安装过程提示全部改为中文（`[信息]` / `[警告]` / `[错误]` 前缀、交互提示、选择菜单与安装完成摘要），`deploy-web-mode-check.sh` 中对应的输出断言同步更新。
@@ -102,11 +108,11 @@ npm run build
 
 ```bash
 # 在仓库根目录使用 Git Bash 执行
-bash scripts/release-check.sh panel 1.3.10
-bash scripts/release-check.sh node 1.3.6
+bash scripts/release-check.sh panel 1.4.0
+bash scripts/release-check.sh node 1.4.0
 ```
 
-本次验证结果：前端类型检查、Lint、50 个测试文件共 762 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 665，共 961 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过；`release-check.sh panel 1.3.10` 为 84 OK / 0 FAIL。
+本次验证结果：前端类型检查、Lint、50 个测试文件共 762 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 665，共 961 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过；`release-check.sh panel 1.4.0` 与 `release-check.sh node 1.4.0` 均为 84 OK / 0 FAIL。
 
 如修改了 Rust 代码，另外执行：
 

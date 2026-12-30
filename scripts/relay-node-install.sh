@@ -48,7 +48,7 @@ cd / 2>/dev/null || true
 
 # Bump this when releasing a new version. The binary is downloaded from
 # GitHub Releases assets.
-SCRIPT_VERSION="1.3.6"
+SCRIPT_VERSION="1.4.0"
 REPO="BBLB-Byte/relay-panel"
 
 GREEN='\033[0;32m'
@@ -56,9 +56,9 @@ YELLOW='\033[1;33m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-info()  { echo -e "${GREEN}[INFO]${NC}  $*"; }
-warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
-fail()  { echo -e "${RED}[FAIL]${NC}  $*"; exit 1; }
+info()  { echo -e "${GREEN}[信息]${NC}  $*"; }
+warn()  { echo -e "${YELLOW}[警告]${NC}  $*"; }
+fail()  { echo -e "${RED}[错误]${NC}  $*"; exit 1; }
 
 # v1.2.12: validate the values that end up in start.sh, the systemd unit and
 # /opt/<name>. Before, -u/-t were spliced into start.sh with sed, so a value
@@ -66,17 +66,17 @@ fail()  { echo -e "${RED}[FAIL]${NC}  $*"; exit 1; }
 validate_install_args() {
     # $1 = token, $2 = panel url, $3 = service name
     case "$1" in
-        ''|*[!A-Za-z0-9._-]*) fail "Invalid token: only letters, digits, '.', '_' and '-' are allowed. Copy it again from the panel." ;;
+        ''|*[!A-Za-z0-9._-]*) fail "令牌无效：只允许字母、数字、'.'、'_' 和 '-'，请从面板重新复制。" ;;
     esac
     case "$2" in
         http://?*|https://?*) ;;
-        *) fail "Invalid panel URL: $2 (expected http://host:port or https://host)" ;;
+        *) fail "面板地址无效：$2（应为 http://host:port 或 https://host）" ;;
     esac
     case "$2" in
-        *[[:space:]\"\'\`\$\\]*) fail "Invalid panel URL: it must not contain spaces, quotes, '\$', '\`' or '\\'." ;;
+        *[[:space:]\"\'\`\$\\]*) fail "面板地址无效：不能包含空格、引号、'\$'、'\`' 或 '\\'。" ;;
     esac
     case "$3" in
-        ''|.*|*[!A-Za-z0-9._-]*) fail "Invalid service name: $3 (letters, digits, '.', '_' and '-'; must not start with '.')" ;;
+        ''|.*|*[!A-Za-z0-9._-]*) fail "服务名无效：$3（只能包含字母、数字、'.'、'_' 和 '-'，且不能以 '.' 开头）" ;;
     esac
 }
 
@@ -127,46 +127,46 @@ while [[ $# -gt 0 ]]; do
         -p|--proxy)         PROXY="$2"; shift 2 ;;
         --version)          TARGET_VERSION="$2"; shift 2 ;;
         -h|--help)
-            echo "Usage: $0 -t <token> -u <panel-url> [-s <service-name>] [-p <proxy>] [--version X.Y.Z]"
+            echo "用法: $0 -t <令牌> -u <面板地址> [-s <服务名>] [-p <代理>] [--version X.Y.Z]"
             echo ""
-            echo "Options:"
-            echo "  -t, --token         Node token from the panel UI (required)"
-            echo "  -u, --url           Panel URL, e.g. http://panel-ip:9851 (required)"
-            echo "  -s, --service-name  systemd service name (default: relay-node)"
-            echo "  -p, --proxy         Download proxy, e.g. socks5://127.0.0.1:10808"
-            echo "  --version X.Y.Z     Install a specific node version (default: latest node-v* from GitHub)"
+            echo "选项:"
+            echo "  -t, --token         面板「设备分组」里的节点令牌（必填）"
+            echo "  -u, --url           面板地址，例如 http://面板IP:9851（必填）"
+            echo "  -s, --service-name  systemd 服务名（默认: relay-node）"
+            echo "  -p, --proxy         下载代理，例如 socks5://127.0.0.1:10808"
+            echo "  --version X.Y.Z     安装指定的节点版本（默认：GitHub 上最新的 node-v* 版本）"
             echo ""
-            echo "Environment:"
-            echo "  RELAY_PROXY           Same as -p"
-            echo "  RELAY_NODE_BASE_URL   Custom mirror for binary downloads (used alone: no GitHub, no accelerators)"
+            echo "环境变量:"
+            echo "  RELAY_PROXY           同 -p"
+            echo "  RELAY_NODE_BASE_URL   自定义下载镜像（单独使用：不走 GitHub，也不走加速源）"
             echo ""
-            echo "Downloads from GitHub try direct first, then gh-proxy.com and ghfast.top"
-            echo "(5 s to connect; the program is dropped if under 50 KB/s for 15 s)."
-            echo "The sha256 and the latest version are only taken from GitHub itself;"
-            echo "gh-proxy.com and ghfast.top only carry the program file."
+            echo "默认先从 GitHub 直连下载，失败时依次尝试 gh-proxy.com 和 ghfast.top"
+            echo "（连接超时 5 秒；程序下载速度低于 50 KB/s 持续 15 秒会切换下一个源）。"
+            echo "sha256 和最新版本号只取自 GitHub 本身；"
+            echo "gh-proxy.com 与 ghfast.top 只负责传输程序文件。"
             exit 0
             ;;
         *)
-            fail "Unknown option: $1. Use -h for help."
+            fail "未知选项：$1，使用 -h 查看帮助。"
             ;;
     esac
 done
 
 # ---------- Validate ----------
 if [ -z "$NODE_TOKEN" ]; then
-    fail "Missing required option: -t/--token. Get it from the panel's Device Groups page."
+    fail "缺少必填参数 -t/--token：请在面板「设备分组」页面获取节点令牌。"
 fi
 if [ -z "$PANEL_URL" ]; then
-    fail "Missing required option: -u/--url. Example: http://203.0.113.10:9851"
+    fail "缺少必填参数 -u/--url，例如：http://203.0.113.10:9851"
 fi
 validate_install_args "$NODE_TOKEN" "$PANEL_URL" "$SERVICE_NAME"
 
 # ---------- Platform check ----------
 if [ "$(uname -s)" != "Linux" ]; then
-    fail "This installer only runs on Linux. Current OS: $(uname -s)"
+    fail "本安装脚本仅支持 Linux，当前系统：$(uname -s)"
 fi
 if [ "$(id -u)" -ne 0 ]; then
-    fail "Please run as root (use sudo)."
+    fail "请使用 root 身份运行（sudo）。"
 fi
 
 # ---------- Architecture detection ----------
@@ -175,10 +175,10 @@ case "$ARCH_RAW" in
     x86_64|amd64) ARCH="amd64" ;;
     aarch64|arm64) ARCH="arm64" ;;
     *)
-        fail "Unsupported architecture: $ARCH_RAW. Only amd64 and arm64 are supported."
+        fail "不支持的 CPU 架构：$ARCH_RAW，仅支持 amd64 和 arm64。"
         ;;
 esac
-info "Detected architecture: $ARCH ($ARCH_RAW)"
+info "检测到架构：$ARCH ($ARCH_RAW)"
 
 # ---------- Install dirs ----------
 INSTALL_DIR="/opt/${SERVICE_NAME}"
@@ -249,14 +249,14 @@ mirror_order() {
 curl_failure_reason() {
     # $1 = curl exit status, $2 = HTTP status curl reported
     case "$1" in
-        6)  echo "cannot resolve host" ;;
-        7)  echo "cannot connect" ;;
+        6)  echo "无法解析域名" ;;
+        7)  echo "无法连接" ;;
         22) echo "HTTP ${2:-error}" ;;
-        28) echo "too slow or timed out" ;;
-        63) echo "too large" ;;
-        35|51|52|53|54|58|59|60|77|83|90|91) echo "TLS/connection error" ;;
-        18|56) echo "connection broke while downloading" ;;
-        *)  echo "curl error $1" ;;
+        28) echo "速度太慢或超时" ;;
+        63) echo "文件过大" ;;
+        35|51|52|53|54|58|59|60|77|83|90|91) echo "TLS/连接错误" ;;
+        18|56) echo "下载中连接中断" ;;
+        *)  echo "curl 错误 $1" ;;
     esac
 }
 
@@ -317,7 +317,7 @@ fetch_with_mirrors() {
     if [ "$mode" = "large" ] && [ -n "$EXPECTED_SHA256" ]; then
         order="$(mirror_order "$PREFERRED_MIRROR" "${#GH_PREFIXES[@]}")"
     elif [ "$mode" = "large" ]; then
-        warn "${what}: no sha256 to check against; using GitHub itself only (no third-party accelerators)"
+        warn "${what}: 没有可校验的 sha256，只使用 GitHub 直连（不使用第三方加速源）"
         order="$(mirror_order -1 "$TRUSTED_MIRRORS")"
     else
         order="$(mirror_order -1 "$TRUSTED_MIRRORS")"
@@ -335,26 +335,26 @@ fetch_with_mirrors() {
             -o "$dest" -w '%{http_code}' "${GH_PREFIXES[$i]}${url}")" || rc=$?
         if [ "$rc" -eq 0 ]; then
             if [ ! -s "$dest" ]; then
-                why="empty response"
+                why="空响应"
             else
                 vrc=0
                 "$validator" "$dest" || vrc=$?
                 case "$vrc" in
                     0)
-                        info "${what}: downloaded via ${label}"
+                        info "${what}: 已通过 ${label} 下载"
                         if [ "$mode" = "large" ]; then
                             PREFERRED_MIRROR="$i"
                         fi
                         return 0
                         ;;
-                    2) why="sha256 mismatch" ;;
-                    *) why="unexpected content" ;;
+                    2) why="sha256 不匹配" ;;
+                    *) why="内容异常" ;;
                 esac
             fi
         else
             why="$(curl_failure_reason "$rc" "$code")"
         fi
-        warn "${what}: ${label} failed (${why}); trying the next source"
+        warn "${what}: ${label} 失败（${why}），尝试下一个下载源"
     done
     rm -f "$dest"
     return 1
@@ -392,16 +392,16 @@ resolve_node_version() {
     local raw="https://raw.githubusercontent.com/${REPO}/main/crates/node/Cargo.toml"
     LATEST_NODE="$(curl_small_text "$api" | node_version_from_releases)"
     if [ -n "$LATEST_NODE" ]; then
-        info "Version lookup: GitHub API (direct)"
+        info "版本查询：GitHub API（直连）"
         return 0
     fi
-    warn "Version lookup: GitHub API (direct) failed; reading Cargo.toml from the repo"
+    warn "版本查询：GitHub API（直连）失败，改为读取仓库里的 Cargo.toml"
     LATEST_NODE="$(curl_small_text "$raw" | node_version_from_cargo)"
     if [ -n "$LATEST_NODE" ]; then
-        info "Version lookup: repository Cargo.toml (direct)"
+        info "版本查询：仓库 Cargo.toml（直连）"
         return 0
     fi
-    warn "Version lookup: Cargo.toml (direct) failed"
+    warn "版本查询：Cargo.toml（直连）也失败了"
     return 0
 }
 
@@ -435,19 +435,19 @@ fetch_checksum() {
 # falls back to the panel version — if every version lookup fails it uses
 # SCRIPT_VERSION (the version this script shipped with) and warns.
 if [ -z "$TARGET_VERSION" ]; then
-    info "Looking up the latest node-v* release…"
+    info "正在查询最新的 node-v* 版本…"
     resolve_node_version
     if [ -n "$LATEST_NODE" ]; then
         TARGET_VERSION="$LATEST_NODE"
-        info "Latest node release: $TARGET_VERSION"
+        info "最新节点版本：$TARGET_VERSION"
     else
         # Query failed — do NOT guess the panel version. Fall back to the
         # version this script shipped with and warn.
         TARGET_VERSION="$SCRIPT_VERSION"
-        warn "Could not reach GitHub (directly or through any accelerator) to find the latest node-v* release; falling back to bundled version $SCRIPT_VERSION. Use --version X.Y.Z to pin a specific version."
+        warn "无法从 GitHub 获取最新的 node-v* 版本，改用脚本内置版本 $SCRIPT_VERSION。可用 --version X.Y.Z 指定版本。"
     fi
 else
-    info "Installing node version: $TARGET_VERSION (pinned via --version)"
+    info "安装节点版本：$TARGET_VERSION（由 --version 指定）"
 fi
 
 # ---------- Already-latest check ----------
@@ -461,10 +461,10 @@ ALREADY_AT_VERSION=0
 if [ -x "$BINARY" ]; then
     INSTALLED_VERSION="$("$BINARY" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
     if [ -n "$INSTALLED_VERSION" ] && [ "$INSTALLED_VERSION" = "$TARGET_VERSION" ]; then
-        info "Already at node version $TARGET_VERSION — skipping binary download; refreshing panel/token/service config."
+        info "当前已是节点版本 $TARGET_VERSION —— 跳过二进制下载，仅刷新面板地址 / 令牌 / 服务配置。"
         ALREADY_AT_VERSION=1
     else
-        [ -n "$INSTALLED_VERSION" ] && info "Installed version: $INSTALLED_VERSION → upgrading to $TARGET_VERSION"
+        [ -n "$INSTALLED_VERSION" ] && info "已安装版本：$INSTALLED_VERSION → 升级到 $TARGET_VERSION"
     fi
 fi
 
@@ -500,12 +500,12 @@ CUSTOM_URL=""
 if [ -n "${RELAY_NODE_BASE_URL:-}" ]; then
     CUSTOM_URL="${RELAY_NODE_BASE_URL}/${ASSET_NAME}"
     DOWNLOAD_URL="$CUSTOM_URL"
-    info "Using custom mirror: ${RELAY_NODE_BASE_URL}"
+    info "使用自定义镜像：${RELAY_NODE_BASE_URL}"
 else
     TAG_PREFIX=$(url_tag_prefix "$TARGET_VERSION")
     GITHUB_URL="https://github.com/${REPO}/releases/download/${TAG_PREFIX}${TARGET_VERSION}/${ASSET_NAME}"
     DOWNLOAD_URL="$GITHUB_URL"
-    info "Download URL: $DOWNLOAD_URL (direct first, then accelerators)"
+    info "下载地址：$DOWNLOAD_URL（先直连 GitHub，再尝试加速源）"
 fi
 
 # ---------- Download binary to temp file ----------
@@ -514,12 +514,12 @@ fi
 # 3x with 2s delay. GitHub downloads use fetch_with_mirrors instead.
 CURL_OPTS=(-fL --progress-bar --connect-timeout 10 --max-time 120 --retry 3 --retry-delay 2 --retry-connrefused)
 if [ -n "$PROXY" ]; then
-    info "Using proxy: $PROXY"
+    info "使用代理：$PROXY"
     CURL_OPTS+=(--proxy "$PROXY")
 fi
 
-info "Downloading relay-node v${TARGET_VERSION} (${ARCH}) ..."
-info "  URL: $DOWNLOAD_URL"
+info "正在下载 relay-node v${TARGET_VERSION}（${ARCH}）..."
+info "  地址：$DOWNLOAD_URL"
 mkdir -p "$INSTALL_DIR"
 
 # Always start from a clean temp file so a previous failed run cannot leave
@@ -537,18 +537,18 @@ EXPECTED_SHA256=""
 if [ -z "$CUSTOM_URL" ] && [ "${SKIP_CHECKSUM:-0}" != "1" ]; then
     if ! fetch_checksum "${GITHUB_URL}.sha256" "" "$TMP_CHECKSUM"; then
         rm -f "$TMP_CHECKSUM"
-        fail "Could not get the sha256 for release v${TARGET_VERSION} from GitHub itself
-(tried: $(mirror_label 0)). Nothing was downloaded or installed,
-because a program cannot be verified without it.
+        fail "无法从 GitHub 本身获取版本 v${TARGET_VERSION} 的 sha256
+（尝试的线路：$(mirror_label 0)）。没有校验值就无法验证程序，
+因此没有下载或安装任何内容。
 
-Try one of:
-  1. Run the installer again in a few minutes
-  2. Use a proxy:     $0 -t <token> -u <url> -p socks5://127.0.0.1:10808
-  3. Use a mirror:    RELAY_NODE_BASE_URL=https://your-mirror.com $0 -t <token> -u <url>
-  4. Skip the check (NOT recommended; the program then comes from GitHub itself only):
+可以尝试：
+  1. 过几分钟重新运行安装脚本
+  2. 使用代理：        $0 -t <token> -u <url> -p socks5://127.0.0.1:10808
+  3. 使用镜像：        RELAY_NODE_BASE_URL=https://your-mirror.com $0 -t <token> -u <url>
+  4. 跳过校验（不推荐；此时程序只从 GitHub 本身下载）：
      SKIP_CHECKSUM=1 $0 -t <token> -u <url>
 
-The existing binary (if any) was NOT touched."
+已有二进制文件（如有）未被改动。"
     fi
     EXPECTED_SHA256="$(awk '{ print $1; exit }' "$TMP_CHECKSUM" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
 fi
@@ -556,21 +556,20 @@ fi
 if ! download_binary "$GITHUB_URL" "$CUSTOM_URL" "$TMP_BINARY"; then
     rm -f "$TMP_BINARY"
     echo ""
-    fail "Download failed. Possible causes:
-  - GitHub Releases and every accelerator (gh-proxy.com, ghfast.top) are
-    blocked, unreachable or too slow from this network
-  - Release v${TARGET_VERSION} does not have asset ${ASSET_NAME}
-  - Every copy offered did not match GitHub's sha256 (see the messages above)
-  - Proxy is misconfigured (if you passed -p)
+    fail "下载失败。可能原因：
+  - 当前网络无法访问 GitHub Releases 或所有加速源（gh-proxy.com、ghfast.top），或速度太慢
+  - 版本 v${TARGET_VERSION} 没有发布 ${ASSET_NAME} 这个文件
+  - 各来源下载到的文件都与 GitHub 公布的 sha256 不一致（见上方提示）
+  - 代理配置有误（如果你传了 -p）
 
-Try one of:
-  1. Use a proxy:     $0 -t <token> -u <url> -p socks5://127.0.0.1:10808
-  2. Use a mirror:    RELAY_NODE_BASE_URL=https://your-mirror.com $0 -t <token> -u <url>
-  3. Download manually:
+可以尝试：
+  1. 使用代理：        $0 -t <token> -u <url> -p socks5://127.0.0.1:10808
+  2. 使用镜像：        RELAY_NODE_BASE_URL=https://your-mirror.com $0 -t <token> -u <url>
+  3. 手动下载：
      curl -fL -o relay-node '${DOWNLOAD_URL}'
-     Then copy to ${BINARY}
+     然后复制到 ${BINARY}
 
-Note: the existing binary (if any) was NOT touched by this failed download."
+注意：本次下载失败，已有的二进制文件（如有）未被改动。"
 fi
 
 # ---------- Verify SHA256 checksum (supply-chain integrity) ----------
@@ -624,35 +623,34 @@ if [ "${SKIP_CHECKSUM:-0}" != "1" ]; then
         ACTUAL_LC=$(printf '%s' "$ACTUAL" | tr '[:upper:]' '[:lower:]')
         if [ -z "$EXPECTED" ]; then
             rm -f "$TMP_BINARY" "$TMP_CHECKSUM"
-            fail "Checksum file at ${CHECKSUM_URL} is empty or malformed.
-The download was discarded. To bypass (NOT recommended): SKIP_CHECKSUM=1"
+            fail "校验文件为空或格式错误：${CHECKSUM_URL}
+已丢弃下载内容。如确需跳过校验（不推荐）：SKIP_CHECKSUM=1"
         elif [ -z "$ACTUAL_LC" ]; then
             rm -f "$TMP_BINARY" "$TMP_CHECKSUM"
-            fail "No sha256 tool found (tried sha256sum, shasum, sha256).
-Cannot verify the downloaded binary. Install one of these, or re-run with
-SKIP_CHECKSUM=1 (NOT recommended). The existing binary was NOT touched."
+            fail "未找到 sha256 工具（尝试了 sha256sum、shasum、sha256）。
+无法校验下载的二进制文件，请安装其中之一，或重新运行时设置
+SKIP_CHECKSUM=1（不推荐）。已有的二进制文件未被改动。"
         elif [ "$ACTUAL_LC" = "$EXPECTED_LC" ]; then
-            info "Checksum verified (sha256 OK)."
+            info "校验通过（sha256 一致）。"
         else
             rm -f "$TMP_BINARY" "$TMP_CHECKSUM"
-            fail "Checksum verification FAILED for ${ASSET_NAME}.
-Expected: $EXPECTED
-Actual:   $ACTUAL
+            fail "校验失败：${ASSET_NAME}
+期望：$EXPECTED
+实际：$ACTUAL
 
-The downloaded binary does not match the published sha256. This indicates a
-truncated, corrupted, or tampered download. The existing binary was NOT touched.
-To bypass (NOT recommended), re-run with SKIP_CHECKSUM=1."
+下载的文件与公布的 sha256 不一致，可能是下载被截断、损坏或被篡改。
+已有的二进制文件未被改动。如确需跳过校验（不推荐），请设置 SKIP_CHECKSUM=1 后重试。"
         fi
         rm -f "$TMP_CHECKSUM"
     elif [ -z "${RELAY_NODE_BASE_URL:-}" ]; then
         # GitHub Releases is REQUIRED to ship a checksum. Missing = hard fail.
         rm -f "$TMP_BINARY" "$TMP_CHECKSUM"
-        fail "Checksum file not found at ${CHECKSUM_URL}.
-Release v${TARGET_VERSION} is expected to publish a .sha256. The download was
-discarded. To bypass (NOT recommended): SKIP_CHECKSUM=1"
+        fail "未找到校验文件：${CHECKSUM_URL}
+版本 v${TARGET_VERSION} 应当发布对应的 .sha256 文件。已丢弃下载内容。
+如确需跳过校验（不推荐）：SKIP_CHECKSUM=1"
     else
-        warn "No checksum available at mirror (${CHECKSUM_URL}); skipping verification.
-Prefer a mirror that also serves .sha256, or set SKIP_CHECKSUM=1 to silence this."
+        warn "镜像没有提供校验文件（${CHECKSUM_URL}），跳过校验。
+建议换一个同时提供 .sha256 的镜像，或设置 SKIP_CHECKSUM=1 关闭此提示。"
     fi
 fi
 
@@ -665,21 +663,21 @@ ELF_MAGIC=$(head -c 4 "$TMP_BINARY" 2>/dev/null | xxd -p 2>/dev/null || od -A n 
 
 if [ "$ELF_MAGIC" != "7f454c46" ]; then
     # Not an ELF - try `file` for a better error message
-    FILE_DESC=$(file -b "$TMP_BINARY" 2>/dev/null || echo "not an ELF binary")
+    FILE_DESC=$(file -b "$TMP_BINARY" 2>/dev/null || echo "不是 ELF 二进制文件")
     rm -f "$TMP_BINARY"
-    fail "Downloaded file is not a valid binary (${FILE_DESC}).
-The download URL may have returned an error page. Check:
+    fail "下载到的文件不是有效的二进制文件（${FILE_DESC}）。
+下载地址可能返回了错误页面，请检查：
   ${DOWNLOAD_URL}
 
-Note: the existing binary (if any) was NOT touched."
+注意：已有的二进制文件（如有）未被改动。"
 fi
 
 FILE_SIZE=$(stat -c%s "$TMP_BINARY" 2>/dev/null || stat -f%z "$TMP_BINARY" 2>/dev/null || echo 0)
 if [ "$FILE_SIZE" -lt 100000 ]; then
     rm -f "$TMP_BINARY"
-    fail "Downloaded file is too small (${FILE_SIZE} bytes). Expected a multi-MB binary.
+    fail "下载到的文件太小（${FILE_SIZE} 字节），正常的二进制文件应有数 MB。
 
-Note: the existing binary (if any) was NOT touched."
+注意：已有的二进制文件（如有）未被改动。"
 fi
 
 # ---------- Atomic install: stop service, swap binary ----------
@@ -693,13 +691,13 @@ fi
 # and the new one starts from a known state.
 if systemctl list-unit-files 2>/dev/null | grep -q "^${SERVICE_NAME}\.service"; then
     if systemctl is-active --quiet "$SERVICE_NAME"; then
-        info "Stopping existing ${SERVICE_NAME} service for binary swap ..."
-        systemctl stop "$SERVICE_NAME" || warn "systemctl stop returned non-zero (continuing)"
+        info "正在停止已有的 ${SERVICE_NAME} 服务以替换二进制 ..."
+        systemctl stop "$SERVICE_NAME" || warn "systemctl stop 返回非零（继续执行）"
     else
-        info "Existing ${SERVICE_NAME} service detected but not running."
+        info "检测到已有的 ${SERVICE_NAME} 服务，但当前未运行。"
     fi
 else
-    info "No existing ${SERVICE_NAME} service detected (fresh install)."
+    info "未检测到已有的 ${SERVICE_NAME} 服务（全新安装）。"
 fi
 
 # mv -f on the same filesystem is a single rename(2) syscall: atomic and
@@ -707,7 +705,7 @@ fi
 # the already-open file descriptors, so this cannot corrupt anything.
 mv -f "$TMP_BINARY" "$BINARY"
 chmod +x "$BINARY"
-info "Binary installed: ${BINARY} ($(( FILE_SIZE / 1024 / 1024 )) MB, ELF ${ARCH})"
+info "二进制文件已安装：${BINARY}（$(( FILE_SIZE / 1024 / 1024 )) MB，ELF ${ARCH}）"
 
 fi  # end ALREADY_AT_VERSION skip (binary download/swap)
 
@@ -716,20 +714,20 @@ fi  # end ALREADY_AT_VERSION skip (binary download/swap)
 # source relay-node.env from) a hardcoded /opt/relay-node, so an instance
 # installed with -s ran from the default instance's directory.
 START_SH="${INSTALL_DIR}/start.sh"
-info "Writing start script: $START_SH"
+info "正在写入启动脚本：$START_SH"
 write_start_sh "$START_SH" "$INSTALL_DIR" "$PANEL_URL" "$NODE_TOKEN"
 chmod 700 "$START_SH"
 
 # Safety check: make sure /dev/fd did not leak into the file.
 if grep -q '/dev/fd' "$START_SH" 2>/dev/null; then
-    fail "start.sh generated incorrectly (contains /dev/fd). Aborting."
+    fail "start.sh 生成异常（包含 /dev/fd），已中止。"
 fi
 
 # Write an example env file if one doesn't exist (don't overwrite an existing
 # one — the operator may have configured it).
 ENV_FILE="${INSTALL_DIR}/relay-node.env"
 if [ ! -f "$ENV_FILE" ]; then
-    info "Writing example env file: $ENV_FILE (edit to tune listen / egress / shutdown)"
+    info "正在写入示例环境文件：$ENV_FILE（可编辑它来调整监听 / 出口 / 优雅停机）"
     cat > "$ENV_FILE" <<'ENVEOF'
 # relay-node optional environment. start.sh sources this file (set -a), so any
 # variable set here is exported to relay-node. All values below are commented:
@@ -793,7 +791,7 @@ fi
 
 # ---------- Write systemd service ----------
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}.service"
-info "Writing systemd service: $SERVICE_FILE"
+info "正在写入 systemd 服务：$SERVICE_FILE"
 cat > "$SERVICE_FILE" <<SVCEOF
 [Unit]
 Description=RelayNode forwarding service
@@ -813,7 +811,7 @@ WantedBy=multi-user.target
 SVCEOF
 
 # ---------- Enable and start ----------
-info "Enabling and starting ${SERVICE_NAME} ..."
+info "正在启用并启动 ${SERVICE_NAME} ..."
 systemctl daemon-reload
 systemctl enable "$SERVICE_NAME"
 # restart handles both fresh start and post-upgrade start.
@@ -822,29 +820,29 @@ systemctl restart "$SERVICE_NAME"
 # ---------- Verify ----------
 sleep 2
 if systemctl is-active --quiet "$SERVICE_NAME"; then
-    info "Service ${SERVICE_NAME} is running."
+    info "服务 ${SERVICE_NAME} 已运行。"
 else
-    warn "Service ${SERVICE_NAME} failed to start. Recent logs:"
+    warn "服务 ${SERVICE_NAME} 启动失败，最近日志："
     echo "---"
-    journalctl -u "$SERVICE_NAME" --no-pager -n 50 2>/dev/null || echo "(journalctl not available)"
+    journalctl -u "$SERVICE_NAME" --no-pager -n 50 2>/dev/null || echo "（journalctl 不可用）"
     echo "---"
 fi
 
 # ---------- Done ----------
 echo ""
 info "=========================================="
-info " relay-node installed successfully!"
+info " relay-node 安装成功！"
 info "=========================================="
 echo ""
-echo "  Service:   ${SERVICE_NAME}"
-echo "  Binary:    ${BINARY}"
-echo "  Version:   v${TARGET_VERSION}"
-echo "  Panel:     ${PANEL_URL}"
+echo "  服务名:     ${SERVICE_NAME}"
+echo "  程序:       ${BINARY}"
+echo "  版本:       v${TARGET_VERSION}"
+echo "  面板:       ${PANEL_URL}"
 echo ""
-echo "  Logs:      journalctl -u ${SERVICE_NAME} -f"
-echo "  Status:    systemctl status ${SERVICE_NAME}"
-echo "  Stop:      systemctl stop ${SERVICE_NAME}"
-echo "  Restart:   systemctl restart ${SERVICE_NAME}"
-echo "  Upgrade:   re-run this installer with the same -t/-u flags"
-echo "  Uninstall: systemctl disable --now ${SERVICE_NAME}; rm -f ${SERVICE_FILE}; rm -rf ${INSTALL_DIR}"
+echo "  查看日志:   journalctl -u ${SERVICE_NAME} -f"
+echo "  服务状态:   systemctl status ${SERVICE_NAME}"
+echo "  停止:       systemctl stop ${SERVICE_NAME}"
+echo "  重启:       systemctl restart ${SERVICE_NAME}"
+echo "  升级:       用同样的 -t/-u 参数重新运行本安装脚本"
+echo "  卸载:       systemctl disable --now ${SERVICE_NAME}; rm -f ${SERVICE_FILE}; rm -rf ${INSTALL_DIR}"
 echo ""

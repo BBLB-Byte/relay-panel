@@ -10,6 +10,71 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-30
+
+Released with node-v1.4.0. The config protocol is unchanged; existing databases
+are upgraded automatically on startup (rules get a new `sort_order` column).
+
+### Added
+
+- **Admin security center** (`/security-settings`): TOTP two-factor login, login
+  IP allowlist, session list with per-session / revoke-all, API tokens (the
+  plaintext is shown once; only its SHA-256 is stored) and a confirmation step
+  for sensitive operations.
+- **Config backup / restore**: `GET /api/v1/admin/config/export` and
+  `POST /api/v1/admin/config/import` export or restore device groups, tunnel
+  profiles, rules and targets, site settings, notification settings, latency
+  targets, the global traffic policy and health checks. Secrets are hidden by
+  default (optionally included); merge or overwrite restore, with the current
+  config saved as a restore point before an overwrite.
+- **Global traffic auto-control** (`/traffic-control`): one server-wide daily /
+  monthly traffic cap; when exceeded the panel pauses all rules, throttles all
+  rules, or only notifies. The period resets automatically.
+- **Health checks** (`/health-checks`): panel-side HTTP / HTTPS / TCP / UDP
+  probes; when consecutive failures reach the threshold the linked rule's
+  listener can be restarted automatically. Node diagnostics now include online
+  state, last report time, listener errors, node version, config-protocol
+  compatibility and ~7-day availability samples.
+- **Prometheus metrics**: `/metrics` and `/api/v1/metrics` expose read-only
+  aggregates for rule traffic, online nodes, connections, CPU / memory, latency
+  and health-check state. No secret is ever included.
+- **Panel update & rollback**: update status carries rollback information and
+  `POST /api/v1/system/panel-update/rollback` rolls back to the previous
+  version; the update button gained a "rollback" action.
+- **Rule drag-and-drop ordering**: rules carry a `sort_order` column (SQLite
+  migration 51 / PostgreSQL migration 34), `PUT /api/v1/rules/order` and a
+  drag-sort dialog on the Rules page.
+- **Traffic & latency heatmaps**: a 7-day traffic heatmap on the dashboard and a
+  node × target latency heatmap on the latency page.
+- **Live connections** (`/connections`): aggregates the connection snapshot each
+  node reports, filterable by rule / group / node / protocol and refreshed
+  automatically. Requires node-v1.4.0 or newer for the per-connection details.
+- **Node topology** (`/topology`): a three-column diagram — inbound groups
+  (with node online state) → forwarding rules → outbound groups.
+- **Audit log CSV export**: `GET /api/v1/admin/audit-log/export` exports the
+  filtered audit log as UTF-8 (BOM) CSV with CSV-injection protection; the
+  Audit Log page has an "Export CSV" button and records the export itself.
+- **Daily traffic report notification**: Notification settings → Alert rules has
+  a new switch and UTC-offset field (default UTC+8). Every day at 00:00 it sends
+  the previous day's per-rule traffic (upload / download / total and overall
+  total) via Telegram; results appear in the delivery history as
+  `daily_traffic`.
+- **One-click upgrade script `upgrade.sh`**: `curl -fsSL .../upgrade.sh | sudo
+  bash` or `sudo ./upgrade.sh` fast-forwards the repository (with download
+  mirror fallback and commit verification), then runs `deploy.sh` and the health
+  check. Supports `--build-local`, `--node` and `--dir`.
+- **Chinese installers**: the install prompts, menus and completion summary of
+  `install.sh`, `deploy.sh` and `scripts/relay-node-install.sh` are now in
+  Chinese.
+
+### Changed
+
+- Default port unified to `9851` (was `18888`); one-line install directory is
+  `/opt/relay-panel-bblb`; the installer accepts custom admin username/password.
+- UI is Simplified Chinese only (no language switch). The plan store, plan and
+  card management, public registration, user management, announcement
+  management, SMTP/email notifications and basic settings were removed.
+
 ## [1.3.10] - 2026-12-22
 
 Panel only: nodes stay on node-v1.3.6. The config protocol is unchanged; the

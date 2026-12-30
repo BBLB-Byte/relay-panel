@@ -140,7 +140,7 @@ git pull --quiet
 sudo ./deploy.sh
 ```
 
-GHCR 多架构镜像已发布（面板 `v1.3.10`、节点 `node-v1.3.6`），默认直接拉取预构建镜像升级；如需本地源码构建，使用 `sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh`。
+GHCR 多架构镜像已发布（面板 `v1.4.0`、节点 `node-v1.4.0`），默认直接拉取预构建镜像升级；如需本地源码构建，使用 `sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh`。
 
 ## 文档导航
 
