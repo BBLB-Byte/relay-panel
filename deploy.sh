@@ -42,7 +42,7 @@ fail()  { echo -e "${RED}[FAIL]${NC}  $*"; exit 1; }
 # first and, where those are slow or blocked, from mirror registries (see
 # scripts/mirror-lib.sh). Nothing to configure.
 if [ ! -f scripts/mirror-lib.sh ]; then
-    fail "scripts/mirror-lib.sh not found in ${REPO_DIR}. The repository may be incomplete; run: git -C ${REPO_DIR} status"
+    fail "未找到 scripts/mirror-lib.sh（${REPO_DIR}）。仓库可能不完整；请执行：git -C ${REPO_DIR} status 检查"
 fi
 rp_say() { info "$*"; }
 # shellcheck source=scripts/mirror-lib.sh
@@ -56,11 +56,11 @@ rp_say() { info "$*"; }
 install_panel_updater() {
     local root; root="$(pwd)"
     if [ "$(id -u)" != "0" ]; then
-        warn "Not root: one-click panel update not installed (update manually with: git pull --quiet && ./deploy.sh)"
+        warn "当前不是 root 用户：未启用面板一键更新（可手动更新：git pull --quiet && ./deploy.sh）"
         return 0
     fi
     if ! command -v systemctl >/dev/null 2>&1 || [ ! -d /run/systemd/system ]; then
-        warn "No systemd: one-click panel update not installed (update manually with: git pull --quiet && ./deploy.sh)"
+        warn "系统未运行 systemd：未启用面板一键更新（可手动更新：git pull --quiet && ./deploy.sh）"
         return 0
     fi
     cat > /etc/systemd/system/relaypanel-updater.service <<UNIT
@@ -96,14 +96,14 @@ Unit=relaypanel-updater.service
 WantedBy=multi-user.target
 UNIT
     if ! { systemctl daemon-reload && systemctl enable --now relaypanel-updater.path relaypanel-rollback.path >/dev/null 2>&1; }; then
-        warn "Could not enable panel update path units; one-click update/rollback stays off"
+        warn "无法启用面板更新监听单元，一键更新 / 回滚功能不可用"
         return 0
     fi
     # ./run is writable by the panel container: write via a fresh temp file and
     # rename, so a planted symlink is replaced rather than followed.
     local tmp; tmp="$(mktemp "${root}/run/.ready.XXXXXX")" || return 0
     echo '{"version":1}' > "$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "${root}/run/updater-ready"
-    info "One-click panel update enabled (relaypanel-updater.path)"
+    info "已启用面板一键更新（relaypanel-updater.path）"
 }
 
 # Read a single KEY's value from .env WITHOUT sourcing it. Sourcing (`. ./.env`)
@@ -206,17 +206,17 @@ collect_fresh_admin_credentials() {
 
 # ---------- 1. Docker ----------
 if ! command -v docker >/dev/null 2>&1; then
-    info "Docker not found - installing via get.docker.com ..."
+    info "未检测到 Docker，正在通过 get.docker.com 安装 ..."
     curl -fsSL https://get.docker.com | sh
     systemctl enable --now docker
     usermod -aG docker "$USER" 2>/dev/null || true
-    warn "Docker installed. You may need to log out/in for group changes."
+    warn "Docker 已安装完成，用户组变更可能需要重新登录后生效。"
 fi
 
 if ! docker compose version >/dev/null 2>&1; then
-    fail "docker compose plugin not found. Install: apt-get install docker-compose-plugin"
+    fail "未检测到 docker compose 插件，请先安装：apt-get install docker-compose-plugin"
 fi
-info "Docker OK: $(docker --version)"
+info "Docker 正常：$(docker --version)"
 
 # ---------- 2. .env ----------
 # FRESH_INSTALL distinguishes a brand-new install (no .env yet) from an upgrade
@@ -225,7 +225,7 @@ info "Docker OK: $(docker --version)"
 if [ ! -f .env ]; then
     FRESH_INSTALL=1
     collect_fresh_admin_credentials
-    info "Generating secrets into .env ..."
+    info "正在生成密钥并写入 .env ..."
     JWT_SECRET=$(openssl rand -hex 32)
     PANEL_KEY=$(openssl rand -hex 16)
     cat > .env <<EOF
@@ -235,10 +235,10 @@ NODE_TOKEN=change-me-after-creating-a-group
 ADMIN_USERNAME=${ADMIN_USERNAME}
 EOF
     chmod 600 .env
-    info ".env created (mode 600)"
+    info ".env 已创建（权限 600）"
 else
     FRESH_INSTALL=0
-    warn ".env already exists - skipping secret generation"
+    warn ".env 已存在，跳过密钥生成"
     # v1.2.12: the panel refuses to start with a JWT_SECRET shorter than 32
     # bytes (it is brute-forceable offline from any issued token). Replace a
     # short one here, so an upgrade — including the unattended one-click panel
@@ -253,7 +253,7 @@ else
         else
             printf 'JWT_SECRET=%s\n' "$new_jwt" >> .env
         fi
-        warn "JWT_SECRET in .env was missing or shorter than 32 characters - replaced with a new random one (everyone has to log in again)"
+        warn ".env 中的 JWT_SECRET 缺失或不足 32 字符，已替换为新的随机密钥（所有登录会话需重新登录）"
     fi
     unset current_jwt new_jwt
 fi
@@ -286,8 +286,8 @@ fi
 # Human-readable backend label for the concise upgrade message.
 db_backend_label() {
     case "${RELAYPANEL_DB_MODE:-}" in
-        embedded-postgres) printf 'PostgreSQL embedded' ;;
-        external-postgres) printf 'PostgreSQL external' ;;
+        embedded-postgres) printf 'PostgreSQL（内置容器）' ;;
+        external-postgres) printf 'PostgreSQL（外部）' ;;
         *)
             case "${1:-}" in
                 postgres://*|postgresql://*) printf 'PostgreSQL' ;;
@@ -299,7 +299,7 @@ db_backend_label() {
 
 if [ -n "${DATABASE_URL:-}" ]; then
     # (A) Provided by the environment — authoritative, used as-is.
-    info "DATABASE_URL provided via environment — using it as-is"
+    info "已通过环境变量提供 DATABASE_URL，将直接使用"
     # Fill RELAYPANEL_DB_MODE from .env only if the caller didn't set it; never
     # touch the caller's DATABASE_URL.
     if [ -z "${RELAYPANEL_DB_MODE:-}" ]; then
@@ -333,8 +333,8 @@ DATABASE_URL=${DATABASE_URL}
 EOF
         chmod 600 .env
     fi
-    info "Existing installation detected."
-    info "Database backend: $(db_backend_label "$DATABASE_URL") (unchanged)"
+    info "检测到已有安装。"
+    info "数据库后端：$(db_backend_label "$DATABASE_URL")（保持不变）"
 else
     # (C) Fresh install — interactive menu if we have a terminal.
     if [ -t 0 ] || [ -t 1 ]; then
@@ -344,21 +344,21 @@ else
 
     if [ -t 0 ]; then
         echo ""
-        info "Database backend selection"
-        echo "  1) SQLite (default, zero-config)"
-        echo "  2) PostgreSQL (embedded Docker container)"
+        info "请选择数据库后端"
+        echo "  1) SQLite（默认，零配置）"
+        echo "  2) PostgreSQL（内置 Docker 容器）"
         echo ""
-        printf "Choose [1-2] (default 1): "
+        printf "请选择 [1-2]（默认 1）: "
         read -r DB_CHOICE
         DB_CHOICE="${DB_CHOICE:-1}"
 
         case "$DB_CHOICE" in
             1)
-                info "Selected: SQLite"
+                info "已选择：SQLite"
                 DATABASE_URL="sqlite:/app/data/data.db?mode=rwc"
                 ;;
             2)
-                info "Selected: PostgreSQL (embedded Docker)"
+                info "已选择：PostgreSQL（内置 Docker 容器）"
                 # v1.0.7 fix: set the SHELL var (not just .env) so this same run's
                 # pre-flight (2c) and profile decision (step 3) actually start the
                 # postgres container + add --profile postgres. Without this, a fresh
@@ -366,15 +366,15 @@ else
                 # shell var empty, so postgres never started and the panel crash-looped
                 # ("Panel did not become reachable") trying to resolve host `postgres`.
                 RELAYPANEL_DB_MODE=embedded-postgres
-                printf "  Database name [relaypanel]: "
+                printf "  数据库名 [relaypanel]: "
                 read -r PG_DB
                 PG_DB="${PG_DB:-relaypanel}"
-                printf "  Username [relaypanel]: "
+                printf "  用户名 [relaypanel]: "
                 read -r PG_USER
                 PG_USER="${PG_USER:-relaypanel}"
                 # Auto-generate a hex password to avoid URL-escaping issues.
                 PG_PASS=$(openssl rand -hex 16)
-                echo "  Password (auto-generated): ${PG_PASS}"
+                echo "  密码（自动生成）：${PG_PASS}"
                 DATABASE_URL="postgres://${PG_USER}:${PG_PASS}@postgres:5432/${PG_DB}"
                 cat >> .env <<EOF
 POSTGRES_DB=${PG_DB}
@@ -384,7 +384,7 @@ RELAYPANEL_DB_MODE=embedded-postgres
 EOF
                 ;;
             *)
-                fail "Invalid choice: $DB_CHOICE"
+                fail "无效选择：$DB_CHOICE"
                 ;;
         esac
 
@@ -393,10 +393,10 @@ EOF
 DATABASE_URL=${DATABASE_URL}
 EOF
         chmod 600 .env
-        info "DATABASE_URL written to .env"
+        info "DATABASE_URL 已写入 .env"
     else
         # No TTY — default to SQLite (e.g. curl|bash one-line install).
-        info "No terminal detected — defaulting to SQLite"
+        info "未检测到交互终端，默认使用 SQLite"
         DATABASE_URL="sqlite:/app/data/data.db?mode=rwc"
         cat >> .env <<EOF
 DATABASE_URL=${DATABASE_URL}
@@ -414,7 +414,7 @@ export DATABASE_URL
 case "${RELAYPANEL_DB_MODE:-}" in
     embedded-postgres)
         # Start postgres container first, wait for healthy, then start panel.
-        info "Starting embedded PostgreSQL container ..."
+        info "正在启动内置 PostgreSQL 容器 ..."
         # Determine which compose file we'll use (same logic as step 3).
         if [ "${RELAYPANEL_BUILD_LOCAL:-0}" = "1" ]; then
             _PRE_COMPOSE="docker-compose.yaml"
@@ -428,22 +428,22 @@ case "${RELAYPANEL_DB_MODE:-}" in
         _pg_image="$(docker compose -f "$_PRE_COMPOSE" --profile postgres config --images 2>/dev/null \
             | grep -E '(^|/)postgres:' | head -n1 || true)"
         if [ -n "$_pg_image" ] && ! rp_pull_image "$_pg_image"; then
-            warn "Could not pull ${_pg_image} from any registry; trying with whatever compose can do."
+            warn "无法从任何镜像源拉取 ${_pg_image}，将尝试交给 compose 直接拉取。"
         fi
         unset _pg_image
         docker compose -f "$_PRE_COMPOSE" --profile postgres up -d postgres
 
-        info "Waiting for PostgreSQL to become healthy ..."
+        info "正在等待 PostgreSQL 就绪 ..."
         for i in $(seq 1 30); do
             HEALTH=$(docker inspect --format='{{.State.Health.Status}}' \
                 "$(docker compose -f "$_PRE_COMPOSE" ps -q postgres 2>/dev/null)" 2>/dev/null || echo "unknown")
             if [ "$HEALTH" = "healthy" ]; then
-                info "PostgreSQL is healthy"
+                info "PostgreSQL 已就绪"
                 break
             fi
             sleep 2
             if [ "$i" -eq 30 ]; then
-                fail "PostgreSQL did not become healthy in 60s. Check: docker compose -f $_PRE_COMPOSE logs postgres"
+                fail "PostgreSQL 在 60 秒内未就绪，请查看日志：docker compose -f $_PRE_COMPOSE logs postgres"
             fi
         done
         ;;
@@ -451,16 +451,16 @@ case "${RELAYPANEL_DB_MODE:-}" in
         # Verify connectivity with a real psql query (not just pg_isready).
         # We use a temporary postgres container on the same compose network
         # so the user doesn't need psql installed on the host.
-        info "Verifying external PostgreSQL connectivity ..."
+        info "正在验证外部 PostgreSQL 连接 ..."
         if ! rp_pull_image postgres:16-alpine; then
-            warn "Could not pull postgres:16-alpine from any registry; using a local copy if there is one."
+            warn "无法从任何镜像源拉取 postgres:16-alpine，如有本地镜像将直接使用。"
         fi
         if ! docker run --rm --network host \
             postgres:16-alpine \
             psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "SELECT 1" >/dev/null 2>&1; then
-            fail "Cannot connect to external PostgreSQL at $(redact_url "${DATABASE_URL}"). Check host, port, user, password, and database name."
+            fail "无法连接外部 PostgreSQL：$(redact_url "${DATABASE_URL}")，请检查主机、端口、用户名、密码和数据库名。"
         fi
-        info "External PostgreSQL is reachable"
+        info "外部 PostgreSQL 连接正常"
         ;;
     *)
         # SQLite — nothing to pre-flight.
@@ -502,9 +502,9 @@ port_in_use() {
 
 web_mode_label() {
     case "${1:-}" in
-        reverse-proxy) printf 'Reverse proxy (external)' ;;
-        caddy)         printf 'Caddy (TLS + domain)' ;;
-        *)             printf 'Direct (public port)' ;;
+        reverse-proxy) printf '反向代理（外部）' ;;
+        caddy)         printf 'Caddy（自动 HTTPS + 域名）' ;;
+        *)             printf '直连（公网端口）' ;;
     esac
 }
 
@@ -569,10 +569,10 @@ if [ -n "$_web_mode_env" ]; then
     esac
     RELAYPANEL_WEB_MODE="$_web_mode_env"
     WEB_MODE_FROM_ENV=1
-    info "RELAYPANEL_WEB_MODE=${RELAYPANEL_WEB_MODE} (from environment)"
+    info "RELAYPANEL_WEB_MODE=${RELAYPANEL_WEB_MODE}（来自环境变量）"
 elif [ "$FRESH_INSTALL" = "0" ]; then
     RELAYPANEL_WEB_MODE="${_saved_web_mode:-direct}"
-    info "Web mode: $(web_mode_label "$RELAYPANEL_WEB_MODE") (unchanged)"
+    info "访问方式：$(web_mode_label "$RELAYPANEL_WEB_MODE")（保持不变）"
 else
     if [ -t 0 ] || [ -t 1 ]; then
         exec < /dev/tty || true
@@ -580,12 +580,12 @@ else
 
     if [ -t 0 ]; then
         echo ""
-        info "Web access mode"
-        echo "  1) Direct (default) — panel port 9851 open to the network"
-        echo "  2) Reverse proxy — panel on localhost only, Nginx/Caddy in front"
-        echo "  3) Caddy — Compose-managed Caddy with auto-TLS + custom domain"
+        info "请选择访问方式"
+        echo "  1) 直连（默认）—— 面板端口 9851 对公网开放"
+        echo "  2) 反向代理 —— 面板仅监听本机，由 Nginx / Caddy 对外提供访问"
+        echo "  3) Caddy —— 由 Compose 管理 Caddy，自动申请 HTTPS 证书 + 自定义域名"
         echo ""
-        printf "Choose [1-3] (default 1): "
+        printf "请选择 [1-3]（默认 1）: "
         read -r WEB_CHOICE
         WEB_CHOICE="${WEB_CHOICE:-1}"
 
@@ -593,7 +593,7 @@ else
             1) RELAYPANEL_WEB_MODE="direct" ;;
             2) RELAYPANEL_WEB_MODE="reverse-proxy" ;;
             3) RELAYPANEL_WEB_MODE="caddy" ;;
-            *) fail "Invalid choice: $WEB_CHOICE" ;;
+            *) fail "无效选择：$WEB_CHOICE" ;;
         esac
 
         if [ "$RELAYPANEL_WEB_MODE" = "reverse-proxy" ]; then
@@ -603,26 +603,25 @@ else
                 PUBLIC_PANEL_URL="$_saved_public_url"
             fi
             if [ -z "${PUBLIC_PANEL_URL:-}" ]; then
-                warn "PUBLIC_PANEL_URL is not set. Nodes will use the browser origin to"
-                warn "reach the panel. If the panel is behind a reverse proxy with a"
-                warn "domain, set PUBLIC_PANEL_URL=https://your-domain in .env and re-run."
+                warn "未设置 PUBLIC_PANEL_URL。节点将使用浏览器访问面板时的地址；"
+                warn "如果面板位于带域名的反向代理之后，请在 .env 中设置"
+                warn "PUBLIC_PANEL_URL=https://你的域名 后重新运行。"
             fi
             if [ "${REVERSE_PROXY_EXTERNAL:-0}" = "1" ]; then
-                warn "Separate-server reverse proxy selected: panel port will be"
-                warn "published on 0.0.0.0:9851. Restrict access with a firewall"
-                warn "(ufw / iptables) so only the proxy can reach the panel."
+                warn "已选择跨服务器反向代理：面板端口将监听在 0.0.0.0:9851。"
+                warn "请用防火墙（ufw / iptables）限制访问，只允许代理服务器连接面板。"
             fi
         fi
 
         if [ "$RELAYPANEL_WEB_MODE" = "caddy" ]; then
-            printf "  Domain (e.g. panel.example.com): "
+            printf "  域名（例如 panel.example.com）: "
             read -r RELAYPANEL_DOMAIN
             if ! is_plausible_domain "$RELAYPANEL_DOMAIN"; then
-                fail "RELAYPANEL_DOMAIN='${RELAYPANEL_DOMAIN}' must be a plain domain like panel.example.com (no scheme/path/ip/localhost)"
+                fail "RELAYPANEL_DOMAIN='${RELAYPANEL_DOMAIN}' 必须是纯域名（例如 panel.example.com），不能包含协议头、路径、IP 或 localhost"
             fi
             env_set RELAYPANEL_DOMAIN "$RELAYPANEL_DOMAIN"
 
-            printf "  ACME email (optional, for Let's Encrypt notices): "
+            printf "  ACME 邮箱（可选，用于接收 Let's Encrypt 通知）: "
             read -r ACME_EMAIL
             if [ -n "$ACME_EMAIL" ]; then
                 env_set ACME_EMAIL "$ACME_EMAIL"
@@ -635,7 +634,7 @@ else
             else
                 PUBLIC_PANEL_URL="https://${RELAYPANEL_DOMAIN}"
                 env_set PUBLIC_PANEL_URL "$PUBLIC_PANEL_URL"
-                info "PUBLIC_PANEL_URL auto-set to ${PUBLIC_PANEL_URL}"
+                info "PUBLIC_PANEL_URL 已自动设为 ${PUBLIC_PANEL_URL}"
             fi
         fi
 
@@ -643,9 +642,9 @@ else
         if [ "${REVERSE_PROXY_EXTERNAL:-0}" = "1" ]; then
             env_set REVERSE_PROXY_EXTERNAL "1"
         fi
-        info "Web mode: $(web_mode_label "$RELAYPANEL_WEB_MODE")"
+        info "访问方式：$(web_mode_label "$RELAYPANEL_WEB_MODE")"
     else
-        info "No terminal detected — defaulting to direct web mode"
+        info "未检测到交互终端，默认使用直连模式"
         RELAYPANEL_WEB_MODE="direct"
         env_set RELAYPANEL_WEB_MODE "$RELAYPANEL_WEB_MODE"
     fi
@@ -657,7 +656,7 @@ if [ "${WEB_MODE_FROM_ENV:-0}" = "1" ]; then
     env_set RELAYPANEL_WEB_MODE "$RELAYPANEL_WEB_MODE"
     if [ "$RELAYPANEL_WEB_MODE" = "caddy" ] && [ -n "${RELAYPANEL_DOMAIN:-}" ]; then
         if ! is_plausible_domain "$RELAYPANEL_DOMAIN"; then
-            fail "RELAYPANEL_DOMAIN='${RELAYPANEL_DOMAIN}' must be a plain domain like panel.example.com (no scheme/path/ip/localhost)"
+            fail "RELAYPANEL_DOMAIN='${RELAYPANEL_DOMAIN}' 必须是纯域名（例如 panel.example.com），不能包含协议头、路径、IP 或 localhost"
         fi
         env_set RELAYPANEL_DOMAIN "$RELAYPANEL_DOMAIN"
     fi
@@ -677,7 +676,7 @@ fi
 if [ "$RELAYPANEL_WEB_MODE" = "caddy" ]; then
     RELAYPANEL_DOMAIN="${RELAYPANEL_DOMAIN:-${_saved_domain:-}}"
     if ! is_plausible_domain "$RELAYPANEL_DOMAIN"; then
-        fail "RELAYPANEL_WEB_MODE=caddy requires RELAYPANEL_DOMAIN to be a plain domain like panel.example.com"
+        fail "RELAYPANEL_WEB_MODE=caddy 需要把 RELAYPANEL_DOMAIN 设置为纯域名（例如 panel.example.com）"
     fi
     if ! grep -q '^RELAYPANEL_DOMAIN=' .env 2>/dev/null; then
         env_set RELAYPANEL_DOMAIN "$RELAYPANEL_DOMAIN"
@@ -688,7 +687,7 @@ if [ "$RELAYPANEL_WEB_MODE" = "caddy" ]; then
     if [ -z "${PUBLIC_PANEL_URL:-}" ]; then
         PUBLIC_PANEL_URL="https://${RELAYPANEL_DOMAIN}"
         env_set PUBLIC_PANEL_URL "$PUBLIC_PANEL_URL"
-        info "PUBLIC_PANEL_URL auto-set to ${PUBLIC_PANEL_URL}"
+        info "PUBLIC_PANEL_URL 已自动设为 ${PUBLIC_PANEL_URL}"
     fi
     ACME_EMAIL="${ACME_EMAIL:-${_saved_acme_email:-}}"
 fi
@@ -737,10 +736,10 @@ case "$RELAYPANEL_WEB_MODE" in
             _rc=$?
         fi
         if [ "$_rc" -eq 0 ]; then
-            warn "Port 9851 is already in use. The panel may fail to bind."
+            warn "端口 9851 已被占用，面板可能无法启动。"
             _port_check_ok=0
         elif [ "$_rc" -eq 2 ]; then
-            warn "Cannot check port 9851 (no ss/lsof/netstat). Skipping port pre-flight."
+            warn "无法检查 9851 端口（缺少 ss/lsof/netstat），跳过端口预检。"
         fi
         ;;
     caddy)
@@ -751,9 +750,9 @@ case "$RELAYPANEL_WEB_MODE" in
                 _rc=$?
             fi
             if [ "$_rc" -eq 0 ]; then
-                fail "Port $_p is already in use. Caddy mode requires free 80/443 for ACME and HTTPS. Stop the conflicting service or choose reverse-proxy mode."
+                fail "端口 $_p 已被占用。Caddy 模式需要 80/443 端口空闲以申请证书和提供 HTTPS，请停止占用该端口的服务，或改用反向代理模式。"
             elif [ "$_rc" -eq 2 ]; then
-                warn "Cannot check ports (no ss/lsof/netstat). Skipping port pre-flight."
+                warn "无法检查端口（缺少 ss/lsof/netstat），跳过端口预检。"
                 break
             fi
         done
@@ -763,14 +762,13 @@ case "$RELAYPANEL_WEB_MODE" in
             _rc=$?
         fi
         if [ "$_rc" -eq 0 ]; then
-            warn "Port 9851 is already in use. The panel may fail to bind."
+            warn "端口 9851 已被占用，面板可能无法启动。"
             _port_check_ok=0
         fi
         ;;
 esac
 if [ "$_port_check_ok" -eq 0 ]; then
-    warn "One or more required ports are in use. If the deployment fails,"
-    warn "stop the conflicting service and re-run deploy.sh."
+    warn "有必需的端口被占用。如果部署失败，请停止占用端口的服务后重新运行 deploy.sh。"
 fi
 
 # ---------- 3. Decide: pre-built images vs source build + profiles ----------
@@ -783,13 +781,12 @@ PROFILE_ARGS=()
 # Node profile: off by default. Most deployments run relay-node on a separate
 # server. Set RELAYPANEL_WITH_NODE=1 to also start the node container here.
 if [ "${RELAYPANEL_WITH_NODE:-0}" = "1" ]; then
-    info "RELAYPANEL_WITH_NODE=1 - will also start the node container"
+    info "RELAYPANEL_WITH_NODE=1：将同时启动节点容器"
     PROFILE_ARGS+=("--profile" "node")
     # Warn if NODE_TOKEN is still the placeholder — the node will 401.
     if [ "${NODE_TOKEN:-}" = "default-token" ] || [ "${NODE_TOKEN:-}" = "change-me-after-creating-a-group" ] || [ -z "${NODE_TOKEN:-}" ]; then
-        warn "NODE_TOKEN is not set or is still the placeholder. The node container"
-        warn "will get 401 Unauthorized. Create an inbound group in the panel UI,"
-        warn "copy its token into .env as NODE_TOKEN, then re-run deploy.sh."
+        warn "NODE_TOKEN 未设置或仍是占位值，节点容器会返回 401 未授权。"
+        warn "请先在面板的「设备分组」创建入口分组，把令牌填入 .env 的 NODE_TOKEN 后重新运行 deploy.sh。"
     fi
 fi
 
@@ -807,7 +804,7 @@ fi
 
 if [ "${RELAYPANEL_BUILD_LOCAL:-0}" = "1" ]; then
     # User explicitly requested source build
-    info "RELAYPANEL_BUILD_LOCAL=1 - building from source ..."
+    info "RELAYPANEL_BUILD_LOCAL=1：将从源码构建 ..."
     COMPOSE_FILE="docker-compose.yaml"
     COMPOSE_FLAGS="--build"
 elif [ -f "$RELEASE_COMPOSE" ]; then
@@ -815,7 +812,7 @@ elif [ -f "$RELEASE_COMPOSE" ]; then
     # The exact image version comes from docker-compose.release.yaml (e.g.
     # ghcr.io/bblb-byte/relay-panel-node:0.2.1), so bumping the tag there is
     # what rolls users forward.
-    info "Pulling pre-built images from GHCR (mirror registries are tried if it is slow or blocked) ..."
+    info "正在从 GHCR 拉取预构建镜像（网络慢或被拦截时会自动尝试镜像源）..."
     COMPOSE_FILE="$RELEASE_COMPOSE"
     COMPOSE_FLAGS=""
     # Only the services the active profiles enable are pulled. An image that
@@ -829,12 +826,12 @@ elif [ -f "$RELEASE_COMPOSE" ]; then
         docker compose -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" pull || pull_rc=1
     fi
     if [ "$pull_rc" -ne 0 ]; then
-        fail "Failed to pull images from GHCR or any mirror. Check your internet connection, or build from source with: RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh"
+        fail "从 GHCR 及所有镜像源拉取镜像均失败。请检查网络，或改用源码构建：RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh"
     fi
     unset pull_rc
 else
     # Fallback: no release compose file, build from source
-    warn "docker-compose.release.yaml not found - building from source ..."
+    warn "未找到 docker-compose.release.yaml，改为从源码构建 ..."
     COMPOSE_FILE="docker-compose.yaml"
     COMPOSE_FLAGS="--build"
 fi
@@ -848,7 +845,7 @@ if [ "$FRESH_INSTALL" = "0" ] && [ "${RELAYPANEL_BACKUP_DONE:-0}" != "1" ] \
     && { [ -z "${RELAYPANEL_DB_MODE:-}" ] || [ "$RELAYPANEL_DB_MODE" = "sqlite" ]; }; then
     # Build a source image first, so the panel is not down for the compile.
     if [ "$COMPOSE_FLAGS" = "--build" ]; then
-        info "Building images before stopping the panel ..."
+        info "正在构建镜像（随后重启面板）..."
         docker compose -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" build
         COMPOSE_FLAGS=""
     fi
@@ -856,7 +853,7 @@ if [ "$FRESH_INSTALL" = "0" ] && [ "${RELAYPANEL_BACKUP_DONE:-0}" != "1" ] \
     backup_path="$(bash scripts/sqlite-backup.sh "$COMPOSE_FILE" "pre-deploy")" || backup_rc=$?
     case $backup_rc in
         0)
-            info "Database backed up to backups/${backup_path##*/} (the newest 5 are kept)"
+            info "数据库已备份到 backups/${backup_path##*/}（保留最近 5 份）"
             # The backup left the old panel stopped; see step 4.
             PANEL_STOPPED_FOR_BACKUP=1
             ;;
@@ -870,16 +867,16 @@ fi
 # v1.2.11: shared with the panel container (./run -> /app/run) for the
 # one-click update's request and status files.
 mkdir -p run && chmod 755 run
-info "Starting services (docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} up -d $COMPOSE_FLAGS) ..."
+info "正在启动服务（docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} up -d $COMPOSE_FLAGS）..."
 if ! docker compose -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" up -d $COMPOSE_FLAGS; then
     # v1.2.12: the backup above stopped the old panel. If the new one could
     # not be started, bring the old container back rather than leaving the
     # panel down.
     if [ "${PANEL_STOPPED_FOR_BACKUP:-0}" = "1" ]; then
-        warn "Starting the previous panel container again ..."
+        warn "正在重新启动之前的面板容器 ..."
         docker compose -f "$COMPOSE_FILE" start panel || true
     fi
-    fail "docker compose up failed (see the output above). Check: docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs"
+    fail "docker compose up 失败（见上方输出），请查看日志：docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs"
 fi
 
 # ---------- 5. Verify ----------
@@ -891,15 +888,15 @@ fi
 # upgrade on a deployment that had changed its password reported FAIL even
 # though the panel was running fine on :9851.)
 
-info "Waiting for panel to become reachable ..."
+info "正在等待面板可访问 ..."
 for i in $(seq 1 30); do
     if curl -sf http://127.0.0.1:9851/ >/dev/null 2>&1; then
-        info "Panel HTTP reachable on :9851"
+        info "面板已可访问（端口 9851）"
         break
     fi
     sleep 2
     if [ "$i" -eq 30 ]; then
-        fail "Panel did not become reachable in 60s. Check: docker compose -f $COMPOSE_FILE logs panel"
+        fail "面板在 60 秒内仍无法访问，请查看日志：docker compose -f $COMPOSE_FILE logs panel"
     fi
 done
 
@@ -916,7 +913,7 @@ done
 #   - body contains "status":"ok"
 #   - body contains a non-empty "version"
 # Anything else (HTML, 401, empty body, invalid JSON) fails the deploy.
-info "Verifying panel health (GET /api/v1/health) ..."
+info "正在检查面板健康状态（GET /api/v1/health）..."
 health_code=$(curl -s -o /tmp/rp-health-body -w '%{http_code}' \
     -D /tmp/rp-health-headers \
     http://127.0.0.1:9851/api/v1/health 2>/dev/null || echo '000')
@@ -933,24 +930,24 @@ echo "$health_body" | grep -q '"version"[[:space:]]*:[[:space:]]*"[^"]' || healt
 if [ "$health_ok" = "1" ]; then
     # Extract the version for a clean one-line status (no HTML noise).
     health_ver=$(echo "$health_body" | grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed 's/.*:"\([^"]*\)".*/\1/')
-    info "Panel health OK (version $health_ver)"
+    info "面板健康检查通过（版本 $health_ver）"
 else
-    fail "Panel health check failed: expected JSON {\"status\":\"ok\",\"version\":\"...\"} from /api/v1/health, got HTTP $health_code ($health_ct): ${health_body:0:120}. Check: docker compose -f $COMPOSE_FILE logs panel"
+    fail "面板健康检查失败：/api/v1/health 应返回 JSON {\"status\":\"ok\",\"version\":\"...\"}，实际 HTTP $health_code ($health_ct)：${health_body:0:120}。请查看日志：docker compose -f $COMPOSE_FILE logs panel"
 fi
 
 if [ "$RELAYPANEL_WEB_MODE" = "caddy" ]; then
-    info "Verifying Caddy container state ..."
+    info "正在检查 Caddy 容器状态 ..."
     caddy_id=$(docker compose -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" ps -q caddy 2>/dev/null || true)
     if [ -z "$caddy_id" ]; then
-        fail "Caddy container is not running. Check: docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs caddy"
+        fail "Caddy 容器未运行，请查看日志：docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs caddy"
     fi
     caddy_state=$(docker inspect --format='{{.State.Status}}' "$caddy_id" 2>/dev/null || echo unknown)
     if [ "$caddy_state" != "running" ]; then
-        fail "Caddy container state is $caddy_state, expected running. Check: docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs caddy"
+        fail "Caddy 容器状态为 $caddy_state，期望为 running。请查看日志：docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs caddy"
     fi
-    info "Caddy container is running"
+    info "Caddy 容器运行正常"
 
-    info "Verifying Caddy HTTPS endpoint (https://${RELAYPANEL_DOMAIN}/) ..."
+    info "正在验证 Caddy HTTPS 访问（https://${RELAYPANEL_DOMAIN}/）..."
     caddy_https_ok=0
     for i in $(seq 1 30); do
         if curl -fsS "https://${RELAYPANEL_DOMAIN}/" >/dev/null 2>&1; then
@@ -960,35 +957,35 @@ if [ "$RELAYPANEL_WEB_MODE" = "caddy" ]; then
         sleep 2
     done
     if [ "$caddy_https_ok" != "1" ]; then
-        fail "Caddy HTTPS check failed for https://${RELAYPANEL_DOMAIN}/ after 60s. Ensure DNS points to this server, ports 80/443 are reachable, and check: docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs caddy"
+        fail "Caddy HTTPS 访问检查失败：https://${RELAYPANEL_DOMAIN}/ 在 60 秒内未就绪。请确认域名解析指向本服务器、80/443 端口可访问，并查看日志：docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs caddy"
     fi
-    info "Caddy HTTPS endpoint OK"
+    info "Caddy HTTPS 访问正常"
 fi
 
 install_panel_updater
 
 echo ""
 info "=========================================="
-info " RelayPanel is running!"
+info " RelayPanel 已启动！"
 info "=========================================="
 # Build the URL line based on web mode.
 case "$RELAYPANEL_WEB_MODE" in
     caddy)
-        echo "  URL:     https://${RELAYPANEL_DOMAIN}"
+        echo "  访问地址: https://${RELAYPANEL_DOMAIN}"
         ;;
     reverse-proxy)
         if [ -n "${PUBLIC_PANEL_URL:-}" ]; then
-            echo "  URL:     ${PUBLIC_PANEL_URL}"
+            echo "  访问地址: ${PUBLIC_PANEL_URL}"
         else
-            echo "  URL:     http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):9851 (via reverse proxy)"
+            echo "  访问地址: http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):9851（通过反向代理）"
         fi
         ;;
     *)
-        echo "  URL:     http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):9851"
+        echo "  访问地址: http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):9851"
         ;;
 esac
-echo "  DB:      ${RELAYPANEL_DB_MODE:-sqlite}"
-echo "  Web:     $(web_mode_label "$RELAYPANEL_WEB_MODE")"
+echo "  数据库:   ${RELAYPANEL_DB_MODE:-sqlite}"
+echo "  访问方式: $(web_mode_label "$RELAYPANEL_WEB_MODE")"
 # Show first-boot login details once. A custom password is known by the
 # operator and is not written to .env; a generated password is logged by the
 # panel and parsed here. Upgrades do not print credentials.
@@ -1012,16 +1009,16 @@ if [ "$FRESH_INSTALL" = "1" ]; then
     fi
 fi
 if [ -n "$CUSTOM_ADMIN_PASSWORD" ]; then
-    echo "  Login:   ${CONFIGURED_ADMIN_USERNAME} / ${CUSTOM_ADMIN_PASSWORD}"
-    echo "           (custom initial password — no forced password change)"
+    echo "  登录:     ${CONFIGURED_ADMIN_USERNAME} / ${CUSTOM_ADMIN_PASSWORD}"
+    echo "           （自定义初始密码，无需强制修改密码）"
 elif [ -n "$INITIAL_ADMIN_PASSWORD" ]; then
-    echo "  Login:   ${INITIAL_ADMIN_USERNAME:-$CONFIGURED_ADMIN_USERNAME} / ${INITIAL_ADMIN_PASSWORD}"
-    echo "           (generated initial password — the first login asks you to change it)"
+    echo "  登录:     ${INITIAL_ADMIN_USERNAME:-$CONFIGURED_ADMIN_USERNAME} / ${INITIAL_ADMIN_PASSWORD}"
+    echo "           （自动生成的初始密码，首次登录后会要求修改）"
 else
     # Upgrades land here, and so would a first install whose log no longer
     # holds the line (rotated away, or the password was supplied externally).
-    echo "  Login:   open the URL above and sign in"
-    echo "           First install and no password shown? Set a new one with:"
+    echo "  登录:     打开上面的访问地址登录即可"
+    echo "           首次安装且没有显示密码？可用下面的命令重置管理员密码："
     # Through the entrypoint, like the panel itself: it fixes ownership of the
     # data directory and drops to the panel user, so the reset never leaves
     # root-owned database files behind.
@@ -1030,11 +1027,10 @@ fi
 unset CUSTOM_ADMIN_PASSWORD INITIAL_ADMIN_LOGIN_LINE INITIAL_ADMIN_USERNAME INITIAL_ADMIN_PASSWORD
 if [ "${RELAYPANEL_WITH_NODE:-0}" != "1" ]; then
     echo ""
-    echo "  Only the panel is running. To forward traffic, install relay-node"
-    echo "  on a separate server via the panel's Device Groups page."
-    echo "  To ALSO run node on this host: RELAYPANEL_WITH_NODE=1 ./deploy.sh"
+    echo "  当前仅启动了面板。要转发流量，请在面板「设备分组」页面获取令牌后，到另一台服务器安装 relay-node；"
+    echo "  如需同时在本机运行节点，可执行：RELAYPANEL_WITH_NODE=1 ./deploy.sh"
 fi
 echo ""
-echo "  Logs:      docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs -f"
-echo "  Stop:      docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} down"
-echo "  Update:    Dashboard -> Update now, or: git pull --quiet && ./deploy.sh"
+echo "  查看日志:  docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} logs -f"
+echo "  停止服务:  docker compose -f $COMPOSE_FILE ${PROFILE_ARGS[*]} down"
+echo "  更新升级:  面板右上角「立即更新」，或执行：git pull --quiet && ./deploy.sh（也可直接运行 ./upgrade.sh）"

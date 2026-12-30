@@ -887,6 +887,19 @@ pub trait TrafficRepository: Send + Sync {
         daily: bool,
     ) -> Result<Vec<TrafficHistoryBucket>, DbError>;
 
+    /// Per-rule traffic totals inside one half-open window `[from, to)`.
+    ///
+    /// `from` / `to` are `'YYYY-MM-DD HH:MM:SS'` UTC strings compared against
+    /// `traffic_history.hour_ts` (which stores `'YYYY-MM-DD HH:00:00'`). Used by
+    /// the daily traffic report, which needs one row per rule — the chart query
+    /// aggregates by line instead. Ordered by total (upload + download)
+    /// descending, then rule id.
+    async fn query_rule_traffic_totals(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<RuleTrafficTotal>, DbError>;
+
     /// Delete rows with `hour_ts < cutoff`. Returns rows deleted. Called by
     /// the retention sweeper; the table has no FK so this is the ONLY way rows
     /// die.
@@ -994,6 +1007,17 @@ pub struct NodeMetricBucket {
     pub mem_max: f64,
     pub conn_avg: f64,
     pub conn_max: i64,
+}
+
+/// One rule's traffic totals for a time window — the daily report's row shape.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow, serde::Serialize)]
+pub struct RuleTrafficTotal {
+    pub rule_id: i64,
+    /// The rule's name now, or "#id" once the rule has been deleted.
+    pub rule_name: String,
+    pub real_upload: i64,
+    pub real_download: i64,
+    pub billed_total: i64,
 }
 
 /// One point of the traffic-history series, per (bucket, line).

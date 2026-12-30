@@ -279,7 +279,15 @@ docker compose logs -f node
 
 ### 6. Upgrade panel
 
-The recommended upgrade flow. Do NOT use `docker compose up -d --build` as the
+**一键升级（推荐）：** 在服务器上直接执行：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/upgrade.sh | sudo bash
+```
+
+或在安装目录内执行 `sudo ./upgrade.sh`（可选 `--build-local` 本地源码构建、`--node` 同时启动本机节点容器、`--dir <安装目录>`）。脚本会把仓库快进到 `main` 最新提交（GitHub 直连失败时自动尝试下载镜像），然后调用 `deploy.sh` 拉取新镜像、重启面板并做健康检查。
+
+以下是手动分步升级流程。Do NOT use `docker compose up -d --build` as the
 default — that compiles from source on every update. The default below pulls
 pre-built GHCR images and only restarts the containers (minimal downtime, no
 `down` needed).

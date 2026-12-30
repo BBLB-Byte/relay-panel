@@ -297,6 +297,30 @@ impl TrafficRepository for PgRepository {
             .await?)
     }
 
+    async fn query_rule_traffic_totals(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<RuleTrafficTotal>, DbError> {
+        // SUM(bigint) is NUMERIC in PG — cast back to BIGINT or sqlx can't
+        // decode into the i64 fields of RuleTrafficTotal.
+        Ok(sqlx::query_as(
+            "SELECT th.rule_id AS rule_id, \
+                    COALESCE(MAX(fr.name), '#' || th.rule_id) AS rule_name, \
+                    SUM(th.real_upload)::BIGINT AS real_upload, \
+                    SUM(th.real_download)::BIGINT AS real_download, \
+                    SUM(th.billed_total)::BIGINT AS billed_total \
+             FROM traffic_history th \
+             LEFT JOIN forward_rules fr ON fr.id = th.rule_id \
+             WHERE th.hour_ts >= $1 AND th.hour_ts < $2 \
+             GROUP BY th.rule_id \
+             ORDER BY SUM(th.real_upload + th.real_download) DESC, th.rule_id",
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?)
+    }
     async fn prune_traffic_history(&self, cutoff: &str) -> Result<u64, DbError> {
         Ok(
             sqlx::query("DELETE FROM traffic_history WHERE hour_ts < $1")

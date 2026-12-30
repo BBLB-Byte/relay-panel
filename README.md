@@ -22,7 +22,7 @@
 - 多目标 TCP/UDP 转发，支持故障转移、轮询负载均衡、DDNS 目标与目标熔断恢复
 - PROXY protocol 与多跳级联
 - 按规则设置上下行限速与最大并发连接数，支持诊断及单条 / 批量 / 定时重启
-- 节点状态监控、Telegram 告警、systemd 节点一键升级与 TCP/ICMP 网络监控
+- 节点状态监控、Telegram 告警（含每日 0 点规则流量报表）、systemd 节点一键升级与 TCP/ICMP 网络监控
 - 近 1 / 7 / 30 天流量趋势图与设备分组管理
 - 单管理员安全策略：随机一次性初始 `admin` 密码、首次登录强制改密、JWT 会话、节点 Bearer Token 与操作审计
 - 管理员安全中心：TOTP 两步验证、登录 IP 白名单、登录会话管理、API Token 与敏感操作确认
@@ -119,6 +119,18 @@ bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/s
 面板使用 `v*` 标签发布，节点使用 `node-v*` 标签发布，两条版本轨道互不强依赖。
 
 ## 更新升级
+
+### 一键升级（推荐）
+
+已安装面板的服务器可直接执行：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/upgrade.sh | sudo bash
+```
+
+也可以进入安装目录运行 `sudo ./upgrade.sh`。脚本会把仓库快进到 `main` 最新提交（GitHub 直连失败时自动尝试下载镜像），再调用 `deploy.sh` 拉取新镜像并重启面板，最后做健康检查。支持 `--build-local`（本地源码构建）、`--node`（同时启动本机节点容器）和 `--dir <安装目录>`。
+
+### 手动升级
 
 在服务器上的仓库目录中执行：
 

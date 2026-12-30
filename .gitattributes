@@ -5,4 +5,5 @@
 
 # Scripts executed by the installer (sourced/downloaded) also stay LF.
 install.sh text eol=lf
+upgrade.sh text eol=lf
 deploy.sh text eol=lf

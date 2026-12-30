@@ -38,6 +38,14 @@ pub const DEFAULT_OFFLINE_ALERT_SECS: i64 = 180;
 /// noisy alerts get muted, which is worse than no alerts.
 pub const MIN_OFFLINE_ALERT_SECS: i64 = 60;
 
+/// Default UTC offset (hours) for the daily traffic report's "midnight":
+/// UTC+8 = Beijing time, so the report goes out at 00:00 China time by default.
+pub const DEFAULT_DAILY_TRAFFIC_UTC_OFFSET: i64 = 8;
+
+/// Allowed range for the daily report's UTC offset: UTC-12 .. UTC+14.
+pub const MIN_DAILY_TRAFFIC_UTC_OFFSET: i64 = -12;
+pub const MAX_DAILY_TRAFFIC_UTC_OFFSET: i64 = 14;
+
 /// The alert floor MUST stay above the UI's online window, or an alert could
 /// fire for a node the status page still paints green — the operator would be
 /// told something is down while looking at evidence that it isn't.
@@ -68,6 +76,12 @@ pub struct NotifyConfig {
     /// Minutes between reminders for a continuing outage. Zero preserves the
     /// prior behaviour: one offline alert, then silence until recovery.
     pub repeat_alert_minutes: i64,
+    /// Send a daily per-rule traffic digest every midnight (local to
+    /// `daily_traffic_utc_offset`). Off by default — an opt-in report.
+    pub notify_daily_traffic: bool,
+    /// UTC offset in hours used for the digest's "midnight" (and for the
+    /// day boundary). Default 8 = UTC+8 (Beijing time). Clamped to -12..=14.
+    pub daily_traffic_utc_offset: i64,
 
     // ── Telegram ──
     pub telegram_enabled: bool,
@@ -88,6 +102,8 @@ impl Default for NotifyConfig {
             notify_recovery: false,
             notify_version_outdated: false,
             repeat_alert_minutes: 0,
+            notify_daily_traffic: false,
+            daily_traffic_utc_offset: DEFAULT_DAILY_TRAFFIC_UTC_OFFSET,
             telegram_enabled: false,
             telegram_bot_token: String::new(),
             telegram_chat_id: String::new(),
@@ -105,6 +121,11 @@ impl NotifyConfig {
             .unwrap_or_default();
         if cfg.offline_alert_secs <= 0 {
             cfg.offline_alert_secs = DEFAULT_OFFLINE_ALERT_SECS;
+        }
+        if !(MIN_DAILY_TRAFFIC_UTC_OFFSET..=MAX_DAILY_TRAFFIC_UTC_OFFSET)
+            .contains(&cfg.daily_traffic_utc_offset)
+        {
+            cfg.daily_traffic_utc_offset = DEFAULT_DAILY_TRAFFIC_UTC_OFFSET;
         }
         cfg
     }
@@ -130,6 +151,8 @@ pub struct NotifyConfigPublic {
     pub notify_recovery: bool,
     pub notify_version_outdated: bool,
     pub repeat_alert_minutes: i64,
+    pub notify_daily_traffic: bool,
+    pub daily_traffic_utc_offset: i64,
     pub telegram_enabled: bool,
     pub telegram_chat_id: String,
     /// True when a token is stored. The token itself is never sent.
@@ -145,6 +168,10 @@ impl From<&NotifyConfig> for NotifyConfigPublic {
             notify_recovery: c.notify_recovery,
             notify_version_outdated: c.notify_version_outdated,
             repeat_alert_minutes: c.repeat_alert_minutes.max(0),
+            notify_daily_traffic: c.notify_daily_traffic,
+            daily_traffic_utc_offset: c
+                .daily_traffic_utc_offset
+                .clamp(MIN_DAILY_TRAFFIC_UTC_OFFSET, MAX_DAILY_TRAFFIC_UTC_OFFSET),
             telegram_enabled: c.telegram_enabled,
             telegram_chat_id: c.telegram_chat_id.clone(),
             telegram_bot_token_set: !c.telegram_bot_token.is_empty(),

@@ -3368,6 +3368,61 @@ async fn traffic_history_query_scopes_and_aggregates() {
     assert!(foreign.is_empty(), "a foreign rule matches nothing");
 }
 
+/// Daily report query: one row per rule (not per line), half-open window
+/// [from, to), busiest rule first, deleted rules keep their history as "#id".
+#[tokio::test]
+async fn rule_traffic_totals_group_by_rule_and_respect_half_open_window() {
+    let db = repo().await;
+    let uid = seed_history_fixture(&db, "hist_rt", 70, 210, 1.0).await;
+    sqlx::query(
+        "INSERT INTO forward_rules \
+         (id, name, uid, listen_port, device_group_in, target_addr, target_port) \
+         VALUES (211, 'r211', ?, 20001, 70, '127.0.0.1', 80)",
+    )
+    .bind(uid)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    for (rule, hour, up, down) in [
+        (210i64, "2026-12-29 15:00:00", 999i64, 0i64), // before the window: ignored
+        (210, "2026-12-29 16:00:00", 100, 10),         // start of window: included
+        (210, "2026-12-30 15:00:00", 200, 20),         // last hour: included
+        (210, "2026-12-30 16:00:00", 777, 0),          // end of window: excluded
+        (211, "2026-12-30 10:00:00", 50, 5),
+        (999, "2026-12-30 10:00:00", 1, 1), // rule deleted later: keeps history
+    ] {
+        sqlx::query(
+            "INSERT INTO traffic_history (rule_id, uid, group_id, hour_ts, real_upload, real_download, billed_total) \
+             VALUES (?, ?, 70, ?, ?, ?, ?)",
+        )
+        .bind(rule)
+        .bind(uid)
+        .bind(hour)
+        .bind(up)
+        .bind(down)
+        .bind(up + down)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+
+    let rows = db
+        .query_rule_traffic_totals("2026-12-29 16:00:00", "2026-12-30 16:00:00")
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].rule_id, 210, "busiest rule first");
+    assert_eq!(rows[0].rule_name, "r210");
+    assert_eq!(rows[0].real_upload, 300);
+    assert_eq!(rows[0].real_download, 30);
+    assert_eq!(rows[0].billed_total, 330);
+    assert_eq!(rows[1].rule_id, 211);
+    assert_eq!(rows[1].rule_name, "r211");
+    assert_eq!(rows[1].real_upload, 50);
+    assert_eq!(rows[2].rule_id, 999);
+    assert_eq!(rows[2].rule_name, "#999", "deleted rule falls back to #id");
+}
 /// Retention: prune removes strictly-older rows and leaves the rest.
 #[tokio::test]
 async fn traffic_history_prune_respects_cutoff() {

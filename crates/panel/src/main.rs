@@ -131,6 +131,10 @@ async fn main() {
     service::history_prune::spawn(state.clone());
     service::health_check::spawn(state.clone());
 
+    // 每日流量报表：每天 0 点（按通知设置里的 UTC 偏移，默认北京时间）
+    // 通过 Telegram 发送前一天的规则流量消耗记录。
+    service::daily_traffic::spawn(state.clone());
+
     let app = app.with_state(state);
 
     let addr: SocketAddr = config.listen.parse().expect("Invalid listen address");

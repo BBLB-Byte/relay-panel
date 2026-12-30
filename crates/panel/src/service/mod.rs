@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod auto_restart;
 pub mod config_backup;
+pub mod daily_traffic;
 pub mod groups;
 pub mod health_check;
 pub mod history_prune;

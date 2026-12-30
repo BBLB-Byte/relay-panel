@@ -141,6 +141,7 @@ REQUIRED_FILES=(
     "docs/NODE.zh-CN.md"
     "docs/VERSIONS.md"
     "install.sh"
+    "upgrade.sh"
     "deploy.sh"
     "scripts/deploy-web-mode-check.sh"
     "scripts/relay-node-install.sh"
@@ -375,6 +376,7 @@ check_size_and_keys() {
 }
 
 check_size_and_keys "install.sh" 100 "install.sh"
+check_size_and_keys "upgrade.sh" 100 "upgrade.sh"
 check_size_and_keys "deploy.sh" 100 "deploy.sh"
 check_size_and_keys "scripts/deploy-web-mode-check.sh" 100 "deploy web-mode harness"
 check_size_and_keys "scripts/relay-node-install.sh" 100 "scripts/relay-node-install.sh"
@@ -392,6 +394,10 @@ check_in_file() {
 check_in_file "install.sh" "/opt/relay-panel-bblb" "install.sh mentions /opt/relay-panel-bblb"
 check_in_file "install.sh" "git clone" "install.sh mentions 'git clone'"
 check_in_file "install.sh" "./deploy.sh" "install.sh mentions './deploy.sh'"
+
+check_in_file "upgrade.sh" "./deploy.sh" "upgrade.sh mentions './deploy.sh'"
+check_in_file "upgrade.sh" "rp_git_update" "upgrade.sh uses the trusted mirror library update"
+check_in_file "upgrade.sh" "/opt/relay-panel-bblb" "upgrade.sh mentions /opt/relay-panel-bblb"
 
 check_in_file "deploy.sh" "docker-compose.release.yaml" "deploy.sh mentions docker-compose.release.yaml"
 check_in_file "deploy.sh" "docker compose" "deploy.sh mentions 'docker compose'"
@@ -493,7 +499,7 @@ section "Executable permissions"
 # repo, `git clone` produces a non-executable file and ./deploy.sh fails with
 # "Permission denied" even after `chmod +x` locally (the next checkout reverts
 # it). So a 100644 git mode is a hard FAIL, not a warning.
-for f in install.sh deploy.sh scripts/deploy-web-mode-check.sh scripts/relay-node-install.sh; do
+for f in install.sh upgrade.sh deploy.sh scripts/deploy-web-mode-check.sh scripts/relay-node-install.sh; do
     if [ ! -f "$f" ]; then
         fail "$f does not exist"
         continue

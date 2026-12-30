@@ -2,6 +2,13 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：中文安装提示、一键升级脚本与每日流量报表
+
+- `install.sh` 与 `deploy.sh` 的安装过程提示全部改为中文（`[信息]` / `[警告]` / `[错误]` 前缀、交互提示、选择菜单与安装完成摘要），`deploy-web-mode-check.sh` 中对应的输出断言同步更新。
+- 新增根目录 `upgrade.sh` 一键升级脚本：把已安装仓库快进到 `main` 最新提交（GitHub 直连失败时自动尝试下载镜像，并校验提交 ID），随后调用 `deploy.sh` 拉取新镜像 / 本地构建并重启面板，最后做健康检查；支持 `--build-local`、`--node`、`--dir <安装目录>`；可 `curl -fsSL .../upgrade.sh | sudo bash` 一行运行，或在安装目录内执行 `sudo ./upgrade.sh`。
+- `README.md`、`docs/DEPLOYMENT.md`、`scripts/release-check.sh`、`.gitattributes` 同步补充 `upgrade.sh` 的说明与检查项。
+- 通知设置的「告警规则」新增「每日流量报表」开关与「报表时区（UTC 偏移）」：每天 0 点（默认 UTC+8 北京时间，可配置 -12 ~ 14 小时）通过 Telegram 发送前一天的规则流量消耗记录（每条规则的上传 / 下载 / 合计，以及全体合计）；首次运行只记基线不补发，关闭时只推进日期游标不发送；发送结果写入通知历史（事件 `daily_traffic`）。
+- 新增按规则汇总的时间窗口流量查询 `query_rule_traffic_totals`（SQLite / PostgreSQL 同步实现）与每日报表调度器 `service::daily_traffic`。
 ## 2026-12-30：功能增强批次（安全、运维与可视化）
 
 - 管理员安全中心：TOTP 两步验证、登录 IP 白名单、登录会话记录与强制下线、API Token（明文只在创建时返回一次，库内仅存 SHA-256）与敏感操作二次确认；新增 `/security-settings` 页面。
@@ -99,7 +106,7 @@ bash scripts/release-check.sh panel 1.3.10
 bash scripts/release-check.sh node 1.3.6
 ```
 
-本次验证结果：前端类型检查、Lint、50 个测试文件共 762 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 657，共 953 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过。
+本次验证结果：前端类型检查、Lint、50 个测试文件共 762 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 665，共 961 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过；`release-check.sh panel 1.3.10` 为 84 OK / 0 FAIL。
 
 如修改了 Rust 代码，另外执行：
 

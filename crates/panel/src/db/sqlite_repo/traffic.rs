@@ -333,6 +333,31 @@ impl TrafficRepository for SqliteRepository {
             .await?)
     }
 
+    async fn query_rule_traffic_totals(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<RuleTrafficTotal>, DbError> {
+        // One row per rule: the daily report lists rules, not lines. The LEFT
+        // JOIN only resolves the current name — a deleted rule keeps its
+        // history and is labelled "#id".
+        Ok(sqlx::query_as(
+            "SELECT th.rule_id AS rule_id, \
+                    COALESCE(MAX(fr.name), '#' || th.rule_id) AS rule_name, \
+                    SUM(th.real_upload) AS real_upload, \
+                    SUM(th.real_download) AS real_download, \
+                    SUM(th.billed_total) AS billed_total \
+             FROM traffic_history th \
+             LEFT JOIN forward_rules fr ON fr.id = th.rule_id \
+             WHERE th.hour_ts >= ? AND th.hour_ts < ? \
+             GROUP BY th.rule_id \
+             ORDER BY SUM(th.real_upload + th.real_download) DESC, th.rule_id",
+        )
+        .bind(from)
+        .bind(to)
+        .fetch_all(&self.pool)
+        .await?)
+    }
     async fn prune_traffic_history(&self, cutoff: &str) -> Result<u64, DbError> {
         Ok(sqlx::query("DELETE FROM traffic_history WHERE hour_ts < ?")
             .bind(cutoff)

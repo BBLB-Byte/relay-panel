@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use crate::api::middleware::AdminOnly;
 use crate::api::AppState;
 use crate::service::notify::{
-    self, DeliveryLogEntry, NotifyConfig, NotifyConfigPublic, MIN_OFFLINE_ALERT_SECS,
+    self, DeliveryLogEntry, NotifyConfig, NotifyConfigPublic, MAX_DAILY_TRAFFIC_UTC_OFFSET,
+    MIN_DAILY_TRAFFIC_UTC_OFFSET, MIN_OFFLINE_ALERT_SECS,
 };
 
 fn err<T: Serialize>(code: i32, msg: &str) -> ApiResponse<T> {
@@ -81,6 +82,13 @@ pub struct UpdateNotifyRequest {
     pub notify_recovery: bool,
     pub notify_version_outdated: bool,
     pub repeat_alert_minutes: i64,
+    /// Daily per-rule traffic digest at local midnight. Opt-in.
+    #[serde(default)]
+    pub notify_daily_traffic: bool,
+    /// UTC offset (hours) for that midnight. Optional so an older client that
+    /// does not send it keeps the stored value instead of resetting to 0.
+    #[serde(default)]
+    pub daily_traffic_utc_offset: Option<i64>,
     pub telegram_enabled: bool,
     pub telegram_chat_id: String,
     /// Empty / omitted = keep the stored token. The UI shows a masked field and
@@ -107,6 +115,19 @@ pub async fn update_notify_settings(
         return Json(err(400, "持续离线提醒间隔不能小于 0"));
     }
     let existing = load(&state).await;
+    let daily_traffic_utc_offset = req
+        .daily_traffic_utc_offset
+        .unwrap_or(existing.daily_traffic_utc_offset);
+    if !(MIN_DAILY_TRAFFIC_UTC_OFFSET..=MAX_DAILY_TRAFFIC_UTC_OFFSET)
+        .contains(&daily_traffic_utc_offset)
+    {
+        return Json(err(
+            400,
+            &format!(
+                "每日流量报表的时区偏移必须在 {MIN_DAILY_TRAFFIC_UTC_OFFSET} 到 {MAX_DAILY_TRAFFIC_UTC_OFFSET} 小时之间"
+            ),
+        ));
+    }
 
     // Keep-if-empty: the browser was never given these values, so an empty
     // field means "unchanged", not "clear it". Clearing is done by disabling
@@ -133,6 +154,8 @@ pub async fn update_notify_settings(
         notify_recovery: req.notify_recovery,
         notify_version_outdated: req.notify_version_outdated,
         repeat_alert_minutes: req.repeat_alert_minutes,
+        notify_daily_traffic: req.notify_daily_traffic,
+        daily_traffic_utc_offset,
         telegram_enabled: req.telegram_enabled,
         telegram_bot_token,
         telegram_chat_id: req.telegram_chat_id.trim().to_string(),

@@ -52,9 +52,9 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
-info()  { echo -e "${GREEN}[INFO]${NC}  $*"; }
-warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
-fail()  { echo -e "${RED}[FAIL]${NC}  $*"; exit 1; }
+info()  { echo -e "${GREEN}[信息]${NC}  $*"; }
+warn()  { echo -e "${YELLOW}[警告]${NC}  $*"; }
+fail()  { echo -e "${RED}[错误]${NC}  $*"; exit 1; }
 
 # Quiet git flags: suppress the file-change stat dump (the `Foo | 123 +++`
 # block) that looks like an error to non-technical users. When DEBUG=1 we drop
@@ -71,29 +71,28 @@ ADMIN_PASSWORD_ARG="${ADMIN_INITIAL_PASSWORD:-}"
 
 usage() {
     cat <<'EOF'
-RelayPanel one-line installer
+RelayPanel 一键安装脚本
 
-Usage:
+用法:
   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash -s -- \
     --username myadmin --password 'YourStrongPassword'
 
-Options:
-  -u, --username USER   Initial admin username (default: prompt, or admin)
-  -p, --password PASS   Initial admin password (8-72 bytes; omit to prompt
-                        or generate a random one when non-interactive)
-  -h, --help            Show this help
+选项:
+  -u, --username USER   首次初始化的管理员用户名（默认交互提示输入；直接回车则使用 admin）
+  -p, --password PASS   首次初始化的管理员密码（8-72 字节；省略时会提示输入，
+                        非交互模式下自动生成随机密码）
+  -h, --help            显示本帮助
 
-The installer also accepts ADMIN_USERNAME and ADMIN_INITIAL_PASSWORD from the
-environment. The password is passed to the first panel start and is not stored
-in .env.
+脚本同样接受环境变量 ADMIN_USERNAME 与 ADMIN_INITIAL_PASSWORD。密码只在面板首次启动时传入，
+不会写入 .env。
 EOF
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
         -u|--username)
-            [ $# -ge 2 ] || fail "Missing value for $1"
+            [ $# -ge 2 ] || fail "选项 $1 缺少参数值"
             ADMIN_USERNAME_ARG="$2"
             shift 2
             ;;
@@ -102,7 +101,7 @@ while [ $# -gt 0 ]; do
             shift
             ;;
         -p|--password)
-            [ $# -ge 2 ] || fail "Missing value for $1"
+            [ $# -ge 2 ] || fail "选项 $1 缺少参数值"
             ADMIN_PASSWORD_ARG="$2"
             shift 2
             ;;
@@ -115,7 +114,7 @@ while [ $# -gt 0 ]; do
             exit 0
             ;;
         *)
-            fail "Unknown option: $1 (use --help)"
+            fail "未知选项：$1（可用 --help 查看帮助）"
             ;;
     esac
 done
@@ -129,11 +128,11 @@ fi
 
 # ---------- 1. Platform check ----------
 if [ "$(uname -s)" != "Linux" ]; then
-    fail "This installer only runs on Linux. Current OS: $(uname -s)"
+    fail "本安装脚本仅支持 Linux，当前系统：$(uname -s)"
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
-    fail "Please run as root: curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash"
+    fail "请使用 root 身份运行：curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash"
 fi
 
 # ---------- 2. Install base deps ----------
@@ -148,12 +147,12 @@ elif need_cmd dnf; then
 elif need_cmd yum; then
     PKG_MANAGER="yum"
 else
-    fail "No supported package manager found (apt/dnf/yum). Currently only Debian/Ubuntu is supported."
+    fail "未找到可用的包管理器（apt/dnf/yum），目前主要支持 Debian / Ubuntu。"
 fi
 
 if [ "$PKG_MANAGER" != "apt" ]; then
-    warn "Detected ${PKG_MANAGER}. This installer is tested on Debian/Ubuntu."
-    warn "Proceeding, but dependency names may differ."
+    warn "检测到包管理器 ${PKG_MANAGER}。本安装脚本在 Debian / Ubuntu 上测试通过。"
+    warn "将继续执行，但依赖包名称可能不同。"
 fi
 
 MISSING=""
@@ -171,7 +170,7 @@ for cmd in git curl ca-certificates openssl; do
 done
 
 if [ -n "$MISSING" ]; then
-    info "Installing missing dependencies:${MISSING}"
+    info "正在安装缺少的依赖：${MISSING}"
     case "$PKG_MANAGER" in
         apt)
             export DEBIAN_FRONTEND=noninteractive
@@ -185,9 +184,9 @@ if [ -n "$MISSING" ]; then
             yum install -y git curl ca-certificates openssl
             ;;
     esac
-    info "Dependencies installed."
+    info "依赖安装完成。"
 else
-    info "All base dependencies present."
+    info "基础依赖均已安装。"
 fi
 
 # ---------- 3. Clone or update repo ----------
@@ -247,7 +246,7 @@ trusted_main_sha() {
         prefix="${GITHUB_PREFIXES[$i]}"
         label="$(route_label "$i" "$prefix")"
         if ! route_reachable "${prefix}${REPO_URL}"; then
-            warn "${label} is not reachable from here, trying the next source ..." >&2
+            warn "无法连接 ${label}，尝试下一个下载源 ..." >&2
             continue
         fi
         if command -v timeout >/dev/null 2>&1; then
@@ -261,7 +260,7 @@ trusted_main_sha() {
                 return 0
             fi
         done <<<"$out"
-        warn "${label} did not give the commit id of main, trying the next source ..." >&2
+        warn "${label} 未返回 main 分支的提交 ID，尝试下一个下载源 ..." >&2
     done
     return 1
 }
@@ -275,14 +274,14 @@ github_try() {
         prefix="${GITHUB_PREFIXES[$i]}"
         label="$(route_label "$i" "$prefix")"
         if ! route_reachable "${prefix}${REPO_URL}"; then
-            warn "${label} is not reachable from here, trying the next route ..."
+            warn "无法连接 ${label}，尝试下一个线路 ..."
             continue
         fi
-        [ -z "$prefix" ] || info "Using ${label} ..."
+        [ -z "$prefix" ] || info "正在使用 ${label} ..."
         if "$cb" "${prefix}${REPO_URL}"; then
             return 0
         fi
-        warn "${label} failed, trying the next route ..."
+        warn "${label} 下载失败，尝试下一个线路 ..."
     done
     return 1
 }
@@ -295,50 +294,50 @@ do_fetch() { # FULL_REPO_URL
     # shellcheck disable=SC2086 # FETCH_DEPTH is deliberately word-split
     git fetch $GIT_QUIET $FETCH_DEPTH "$1" "$WANT_SHA" 2>"$GIT_ERR" || return 1
     if [ "$(git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' 2>/dev/null)" != "$WANT_SHA" ]; then
-        echo "the route delivered a different commit than GitHub reported for main; rejected" > "$GIT_ERR"
+        echo "该线路返回的提交与 GitHub 报告的 main 不一致，已拒绝" > "$GIT_ERR"
         return 1
     fi
 }
 
 no_trusted_sha() {
-    fail "Could not get the current commit of main from GitHub. Public mirrors are not used without a commit id to check their data against; nothing was changed. Check your network and re-run."
+    fail "无法从 GitHub 获取 main 分支的最新提交。没有可信的提交 ID 时不会使用公共镜像校验数据，当前未做任何修改。请检查网络后重新运行。"
 }
 
 if [ -d "$INSTALL_DIR" ]; then
     if [ -d "$INSTALL_DIR/.git" ]; then
-        info "Repository exists at ${INSTALL_DIR} - checking for updates ..."
+        info "目录 ${INSTALL_DIR} 已存在仓库，正在检查更新 ..."
         cd "$INSTALL_DIR"
         before=$(git rev-parse --short HEAD 2>/dev/null || echo '?')
         WANT_SHA="$(trusted_main_sha)" || no_trusted_sha
         if ! github_try do_fetch; then
-            echo -e "${RED}[FAIL]${NC} Could not fetch main. git output:" >&2
+            echo -e "${RED}[错误]${NC} 获取 main 失败，git 输出：" >&2
             show_git_err
             rm -f "$GIT_ERR"
-            fail "Could not reach GitHub, directly or through any download mirror. Check your network; the repository was not changed."
+            fail "无法连接 GitHub（直连与下载镜像均失败）。请检查网络，仓库未做任何修改。"
         fi
         git update-ref refs/remotes/origin/main "$WANT_SHA" || true
         # --ff-only: never create a merge commit during an automated update.
         # Capture stderr so a failure (e.g. diverged history) prints the real
         # git message instead of a generic "update failed".
         if ! git merge --ff-only $GIT_QUIET "$WANT_SHA" 2>"$GIT_ERR"; then
-            echo -e "${RED}[FAIL]${NC} Repository update failed. git output:" >&2
+            echo -e "${RED}[错误]${NC} 仓库更新失败，git 输出：" >&2
             show_git_err
             rm -f "$GIT_ERR"
-            fail "git update failed. If your local branch diverged, reset with: git -C $INSTALL_DIR reset --hard origin/main"
+            fail "git 更新失败。如果本地分支已分叉，可执行：git -C $INSTALL_DIR reset --hard origin/main"
         fi
         rm -f "$GIT_ERR"
         after=$(git rev-parse --short HEAD 2>/dev/null || echo '?')
         if [ "$before" = "$after" ]; then
-            info "Repository already up to date. ($after)"
+            info "仓库已是最新版本（$after）"
         else
-            info "Repository updated: $before -> $after"
+            info "仓库已更新：$before -> $after"
         fi
     else
-        fail "${INSTALL_DIR} exists but is not a git repository. \
-Back it up or remove it, then re-run this script. Refusing to overwrite."
+        fail "${INSTALL_DIR} 已存在但不是 git 仓库。\
+请先备份或移除该目录后重新运行本脚本，脚本不会覆盖它。"
     fi
 else
-    info "Cloning ${REPO_URL} into ${INSTALL_DIR} ..."
+    info "正在克隆 ${REPO_URL} 到 ${INSTALL_DIR} ..."
     WANT_SHA="$(trusted_main_sha)" || no_trusted_sha
     # Not `git clone`: the commit is fetched by id and verified, then checked
     # out. origin is GitHub whichever route delivered it.
@@ -347,32 +346,32 @@ else
     git remote add origin "$REPO_URL"
     FETCH_DEPTH="--depth 1"
     if ! github_try do_fetch; then
-        echo -e "${RED}[FAIL]${NC} Clone failed. git output:" >&2
+        echo -e "${RED}[错误]${NC} 克隆失败，git 输出：" >&2
         show_git_err
         rm -f "$GIT_ERR"
         # INSTALL_DIR did not exist before this script created it.
         cd /
         rm -rf -- "$INSTALL_DIR"
-        fail "git clone failed. Could not reach GitHub, directly or through any download mirror. Check your network."
+        fail "git clone 失败：无法连接 GitHub（直连与下载镜像均失败），请检查网络。"
     fi
     rm -f "$GIT_ERR"
     git update-ref refs/remotes/origin/main "$WANT_SHA"
     git checkout -q -B main "$WANT_SHA"
     git branch -q --set-upstream-to=origin/main main >/dev/null 2>&1 || true
-    info "Cloned at $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
+    info "克隆完成，当前提交 $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
 fi
 
 # ---------- 4. Hand off to deploy.sh ----------
 if [ ! -f deploy.sh ]; then
-    fail "deploy.sh not found in ${INSTALL_DIR}. Repository may be incomplete."
+    fail "在 ${INSTALL_DIR} 中未找到 deploy.sh，仓库可能不完整。"
 fi
 
 chmod +x deploy.sh
 export RELAYPANEL_BUILD_LOCAL="${RELAYPANEL_BUILD_LOCAL:-0}"
 if [ "$RELAYPANEL_BUILD_LOCAL" = "1" ]; then
-    info "Starting deploy.sh (local source build) ..."
+    info "正在启动 deploy.sh（本地源码构建）..."
 else
-    info "Starting deploy.sh (GHCR image mode) ..."
+    info "正在启动 deploy.sh（GHCR 预构建镜像模式）..."
 fi
 exec ./deploy.sh "$INSTALL_DIR"
 # maintenance comment to retrigger script-check

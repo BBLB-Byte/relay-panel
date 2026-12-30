@@ -34,6 +34,7 @@ const eventKey = {
   offline_reminder: 'notifyEventOfflineReminder',
   recovery: 'notifyEventRecovery',
   version_outdated: 'notifyEventVersionOutdated',
+  daily_traffic: 'notifyEventDailyTraffic',
   test: 'notifyEventTest',
 } as const;
 
@@ -157,6 +158,7 @@ export default function NotifySettings() {
                 <SwitchRow name="enabled" label={t('notifyEnabled')} />
                 <SwitchRow name="notify_offline" label={t('notifyOffline')} hint={t('notifyOfflineHint')} />
                 <SwitchRow name="notify_recovery" label={t('notifyRecovery')} hint={t('notifyRecoveryHint')} />
+                <SwitchRow name="notify_daily_traffic" label={t('notifyDailyTraffic')} hint={t('notifyDailyTrafficHint')} />
               </Col>
               <Col xs={24} lg={12}>
                 <Form.Item name="offline_alert_secs" label={t('offlineAlertSecs')} extra={t('offlineAlertSecsHint').replace('{min}', String(MIN_OFFLINE_ALERT_SECS))} rules={[{ validator: (_, v) => Number(v) >= MIN_OFFLINE_ALERT_SECS ? Promise.resolve() : Promise.reject(new Error(t('offlineAlertSecsTooSmall').replace('{min}', String(MIN_OFFLINE_ALERT_SECS)))) }]}>
@@ -166,6 +168,9 @@ export default function NotifySettings() {
                   <InputNumber min={0} style={{ width: 180 }} addonAfter={t('minutes')} />
                 </Form.Item>
                 <SwitchRow name="notify_version_outdated" label={t('notifyVersionOutdated')} hint={t('notifyVersionOutdatedHint')} />
+                <Form.Item name="daily_traffic_utc_offset" label={t('dailyTrafficUtcOffset')} extra={t('dailyTrafficUtcOffsetHint')}>
+                  <InputNumber min={-12} max={14} style={{ width: 180 }} addonAfter={t('hours')} />
+                </Form.Item>
               </Col>
             </Row>
             {globallyEnabled && !telegramEnabled && <Alert type="warning" showIcon message={t('notifyNoChannelsHint')} style={{ marginTop: 8 }} />}

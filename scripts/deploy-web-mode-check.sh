@@ -196,9 +196,9 @@ assert_log_has "$log" 'ADMIN_INITIAL_PASSWORD=StrongPass123!'
 if grep -q '^ADMIN_INITIAL_PASSWORD=' "$dir/.env"; then
     fail 'custom admin password must not be written to .env'
 fi
-grep -Fq '  Login:   root_admin / StrongPass123!' "/tmp/rp-fresh-custom-admin.out" \
+grep -Fq '  登录:     root_admin / StrongPass123!' "/tmp/rp-fresh-custom-admin.out" \
     || fail 'summary did not print custom admin login'
-grep -Fq '  URL:' "/tmp/rp-fresh-custom-admin.out" \
+grep -Fq '  访问地址:' "/tmp/rp-fresh-custom-admin.out" \
     || fail 'summary did not print panel URL'
 pass 'fresh install accepts custom admin username/password and prints URL + login'
 
@@ -462,7 +462,7 @@ if (cd "$dir" && HARNESS_LOG="$log" HARNESS_REACHABLE='' PATH="$fake:$PATH" bash
     fail 'deploy.sh must fail when no registry can deliver the image'
 fi
 grep -q '^UP ' "$log" && fail 'compose up must not run without the images'
-grep -q 'any mirror' /tmp/rp-pull-none.out || fail 'the failure must say that no mirror worked'
+grep -q '所有镜像源拉取镜像均失败' /tmp/rp-pull-none.out || fail 'the failure must say that no mirror worked'
 pass 'no registry reachable: deploy.sh stops before compose up'
 
 # Invalid Caddy domain must fail before compose starts.

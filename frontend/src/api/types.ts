@@ -141,6 +141,10 @@ export interface NotifyConfigPublic {
   notify_recovery: boolean;
   notify_version_outdated: boolean;
   repeat_alert_minutes: number;
+  /** 每天 0 点（按 daily_traffic_utc_offset）发送前一天的规则流量报表。 */
+  notify_daily_traffic: boolean;
+  /** 报表「0 点」的时区：UTC 偏移小时数，默认 8（北京时间）。 */
+  daily_traffic_utc_offset: number;
   telegram_enabled: boolean;
   telegram_chat_id: string;
   telegram_bot_token_set: boolean;

@@ -622,7 +622,12 @@ export const zhCN = {
   notifyEventOfflineReminder: '节点仍离线',
   notifyEventRecovery: '节点恢复',
   notifyEventVersionOutdated: '节点版本过旧',
+  notifyEventDailyTraffic: '每日流量报表',
   notifyEventTest: '测试消息',
+  notifyDailyTraffic: '每日流量报表',
+  notifyDailyTrafficHint: '每天 0 点（按下方时区）通过 Telegram 发送前一天的规则流量消耗记录。',
+  dailyTrafficUtcOffset: '报表时区（UTC 偏移）',
+  dailyTrafficUtcOffsetHint: '以小时计：北京时间填 8（UTC+8），UTC 填 0，范围 -12 到 14。报表在对应时区的 0 点发送。',
   enableChannel: '启用该渠道',
   telegramChatIdHint: '给 Bot 发条消息,再访问 https://api.telegram.org/bot<TOKEN>/getUpdates 即可看到 chat id。群组的 id 是负数。',
   credentialKeepHint: '留空 = 不修改已保存的值。',
@@ -735,6 +740,7 @@ export const zhCN = {
   autoRestartHint: '0 = 关闭。开启后每隔这么久自动断开该规则的全部连接一次，用于清理堆积的连接。最小 {min} 分钟。面板重启后重新计时。',
   autoRestartTooSmall: '最小 {min} 分钟（0 = 关闭）',
   minutes: '分钟',
+  hours: '小时',
 
   // ── Account suspension ──
   accountSuspended: '账号已暂停',
