@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import api from '../api/client';
 import type { ApiEnvelope, DeviceGroup, ForwardRule, NodeStatus } from '../api/types';
 import { useI18n } from '../i18n/context';
+import NodeChainView from '../components/NodeChainView';
 import {
   TOPOLOGY_GEOMETRY,
   buildTopology,
@@ -54,7 +55,7 @@ export default function Topology() {
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   // v1.6.1: 配置拓扑（所有规则/节点） vs 实时拓扑（只显示在线且有连接的链路）
-  const [view, setView] = useState<'config' | 'live'>('config');
+  const [view, setView] = useState<'config' | 'live' | 'nodes'>('config');
 
   const load = useCallback(
     async (silent: boolean) => {
@@ -258,10 +259,11 @@ export default function Topology() {
         <Space>
           <Segmented
             value={view}
-            onChange={(v) => setView(v as 'config' | 'live')}
+            onChange={(v) => setView(v as 'config' | 'live' | 'nodes')}
             options={[
               { value: 'config', label: t('topologyViewConfig') },
               { value: 'live', label: t('topologyViewLive') },
+              { value: 'nodes', label: t('topologyViewNodes') },
             ]}
           />
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load(false)}>
@@ -271,7 +273,7 @@ export default function Topology() {
       }
     >
       <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-        {view === 'live' ? t('topologyLiveHint') : t('topologyHint')}
+        {view === 'nodes' ? t('topologyNodesHint') : view === 'live' ? t('topologyLiveHint') : t('topologyHint')}
       </Text>
       <Space wrap size={16} style={{ marginBottom: 12 }}>
         <Space size={6}>
@@ -290,7 +292,9 @@ export default function Topology() {
         </Space>
       </Space>
 
-      {layout.rules.length === 0 ? (
+      {view === 'nodes' ? (
+        <NodeChainView groups={groups} nodes={nodes} rules={rules} />
+      ) : layout.rules.length === 0 ? (
         <Empty description={view === 'live' ? t('topologyLiveEmpty') : t('topologyEmpty')} style={{ padding: '32px 0' }} />
       ) : (
         <div
@@ -350,7 +354,7 @@ export default function Topology() {
         </div>
       )}
 
-      {layout.unused.length > 0 && (
+      {view !== 'nodes' && layout.unused.length > 0 && (
         <div style={{ marginTop: 16 }}>
           <Text type="secondary">{t('topologyUnused')}：</Text>
           <Space wrap size={6} style={{ marginTop: 6 }}>

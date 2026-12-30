@@ -10,6 +10,22 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-31
+
+Panel only; nodes stay on node-v1.6.0.
+
+### Added
+
+- **Topology: 「节点链路」 view** — a third view alongside 配置拓扑 / 实时拓扑. One
+  card row per forwarding rule shows the concrete ingress nodes (online dot,
+  label/id, IP, active connections, CPU%, memory%, upload/download rate,
+  version) → the rule (name, transport, protocol, port, paused tag, load-balance
+  strategy, target count) → either the concrete egress nodes (outbound-group
+  rules) or a target pool listing the rule's enabled targets. Nodes with no
+  status show 「暂无节点」; paused rules render dimmed. Monitor groups never
+  appear in this view.
+
+
 ## [1.7.2] - 2026-12-31
 
 Panel only; nodes stay on node-v1.6.0.
