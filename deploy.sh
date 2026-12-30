@@ -123,6 +123,76 @@ redact_url() {
     printf '%s' "$1" | sed -E 's#(://[^:/@]+:)[^@]*@#\1***@#'
 }
 
+validate_admin_username() {
+    [[ "$1" =~ ^[A-Za-z0-9_]{1,64}$ ]]
+}
+
+validate_admin_password() {
+    local bytes
+    case "$1" in
+        *$'\n'*|*$'\r'*) return 1 ;;
+    esac
+    bytes=$(printf '%s' "$1" | wc -c | tr -d '[:space:]')
+    [ "$bytes" -ge 8 ] && [ "$bytes" -le 72 ]
+}
+
+collect_fresh_admin_credentials() {
+    # Open the controlling terminal when the script arrives on stdin (for
+    # example: curl ... | sudo bash), so prompts still work.
+    if [ ! -t 0 ] && [ -r /dev/tty ]; then
+        exec < /dev/tty || true
+    fi
+
+    if [ -t 0 ]; then
+        if [ -z "${ADMIN_USERNAME:-}" ]; then
+            printf "管理员用户名 [admin]: "
+            IFS= read -r ADMIN_USERNAME || ADMIN_USERNAME=""
+            ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
+        fi
+        if [ -z "${ADMIN_INITIAL_PASSWORD:-}" ]; then
+            echo "管理员密码（8-72 字节；留空则自动生成随机密码）"
+            while :; do
+                printf "管理员密码: "
+                IFS= read -rs ADMIN_INITIAL_PASSWORD || ADMIN_INITIAL_PASSWORD=""
+                echo
+                if [ -z "$ADMIN_INITIAL_PASSWORD" ]; then
+                    break
+                fi
+                if ! validate_admin_password "$ADMIN_INITIAL_PASSWORD"; then
+                    warn "管理员密码必须为 8-72 字节，且不能包含换行，请重试"
+                    ADMIN_INITIAL_PASSWORD=""
+                    continue
+                fi
+                printf "再次输入管理员密码: "
+                IFS= read -rs ADMIN_PASSWORD_CONFIRM || ADMIN_PASSWORD_CONFIRM=""
+                echo
+                if [ "$ADMIN_INITIAL_PASSWORD" != "$ADMIN_PASSWORD_CONFIRM" ]; then
+                    warn "两次输入的密码不一致，请重试"
+                    ADMIN_INITIAL_PASSWORD=""
+                    continue
+                fi
+                break
+            done
+            unset ADMIN_PASSWORD_CONFIRM
+        fi
+    fi
+
+    ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
+    if ! validate_admin_username "$ADMIN_USERNAME"; then
+        fail "管理员用户名无效：必须为 1-64 位 ASCII 字母、数字或下划线"
+    fi
+    if [ -n "${ADMIN_INITIAL_PASSWORD:-}" ] && ! validate_admin_password "$ADMIN_INITIAL_PASSWORD"; then
+        fail "管理员密码无效：必须为 8-72 字节且不能包含换行"
+    fi
+
+    export ADMIN_USERNAME
+    if [ -n "${ADMIN_INITIAL_PASSWORD:-}" ]; then
+        export ADMIN_INITIAL_PASSWORD
+    else
+        unset ADMIN_INITIAL_PASSWORD
+    fi
+}
+
 # ---------- 1. Docker ----------
 if ! command -v docker >/dev/null 2>&1; then
     info "Docker not found - installing via get.docker.com ..."
@@ -143,6 +213,7 @@ info "Docker OK: $(docker --version)"
 # backend menu; upgrades keep whatever backend they already use, untouched.
 if [ ! -f .env ]; then
     FRESH_INSTALL=1
+    collect_fresh_admin_credentials
     info "Generating secrets into .env ..."
     JWT_SECRET=$(openssl rand -hex 32)
     PANEL_KEY=$(openssl rand -hex 16)
@@ -150,6 +221,7 @@ if [ ! -f .env ]; then
 JWT_SECRET=${JWT_SECRET}
 PANEL_KEY=${PANEL_KEY}
 NODE_TOKEN=change-me-after-creating-a-group
+ADMIN_USERNAME=${ADMIN_USERNAME}
 EOF
     chmod 600 .env
     info ".env created (mode 600)"
@@ -906,34 +978,45 @@ case "$RELAYPANEL_WEB_MODE" in
 esac
 echo "  DB:      ${RELAYPANEL_DB_MODE:-sqlite}"
 echo "  Web:     $(web_mode_label "$RELAYPANEL_WEB_MODE")"
-# There is no fixed default password. On its very first boot the panel picks a
-# random admin password (unless ADMIN_INITIAL_PASSWORD is set) and logs it once;
-# show it here so a first install does not send people digging through logs.
-# The line only exists in the log of the container that did the first boot, so
-# an upgrade (new container) shows nothing. We never probe a login.
+# Show first-boot login details once. A custom password is known by the
+# operator and is not written to .env; a generated password is logged by the
+# panel and parsed here. Upgrades do not print credentials.
+CONFIGURED_ADMIN_USERNAME="${ADMIN_USERNAME:-$(env_get ADMIN_USERNAME)}"
+CONFIGURED_ADMIN_USERNAME="${CONFIGURED_ADMIN_USERNAME:-admin}"
+CUSTOM_ADMIN_PASSWORD=""
+INITIAL_ADMIN_LOGIN_LINE=""
+INITIAL_ADMIN_USERNAME=""
 INITIAL_ADMIN_PASSWORD=""
-# Only on a first install: a re-run that keeps the same container would otherwise
-# print a password that may long since have been changed.
 if [ "$FRESH_INSTALL" = "1" ]; then
-    INITIAL_ADMIN_PASSWORD="$(docker compose -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" logs --no-color panel 2>/dev/null \
-        | sed 's/\x1b\[[0-9;]*m//g' \
-        | grep -o 'initial admin login: username `admin`, password `[^`]*`' \
-        | tail -n 1 \
-        | sed 's/.*password `\([^`]*\)`.*/\1/' || true)"
+    CUSTOM_ADMIN_PASSWORD="${ADMIN_INITIAL_PASSWORD:-}"
+    if [ -z "$CUSTOM_ADMIN_PASSWORD" ]; then
+        INITIAL_ADMIN_LOGIN_LINE="$(docker compose -f "$COMPOSE_FILE" "${PROFILE_ARGS[@]}" logs --no-color panel 2>/dev/null \
+            | sed 's/\x1b\[[0-9;]*m//g' \
+            | grep -o 'initial admin login: username `[^`]*`, password `[^`]*`' \
+            | tail -n 1 || true)"
+        if [ -n "$INITIAL_ADMIN_LOGIN_LINE" ]; then
+            INITIAL_ADMIN_USERNAME="$(printf '%s\n' "$INITIAL_ADMIN_LOGIN_LINE" | sed -n 's/.*username `\([^`]*\)`, password `[^`]*`.*/\1/p')"
+            INITIAL_ADMIN_PASSWORD="$(printf '%s\n' "$INITIAL_ADMIN_LOGIN_LINE" | sed -n 's/.*password `\([^`]*\)`.*/\1/p')"
+        fi
+    fi
 fi
-if [ -n "$INITIAL_ADMIN_PASSWORD" ]; then
-    echo "  Login:   admin / ${INITIAL_ADMIN_PASSWORD}"
-    echo "           (initial password, valid until you change it — the first login asks you to)"
+if [ -n "$CUSTOM_ADMIN_PASSWORD" ]; then
+    echo "  Login:   ${CONFIGURED_ADMIN_USERNAME} / ${CUSTOM_ADMIN_PASSWORD}"
+    echo "           (custom initial password — no forced password change)"
+elif [ -n "$INITIAL_ADMIN_PASSWORD" ]; then
+    echo "  Login:   ${INITIAL_ADMIN_USERNAME:-$CONFIGURED_ADMIN_USERNAME} / ${INITIAL_ADMIN_PASSWORD}"
+    echo "           (generated initial password — the first login asks you to change it)"
 else
     # Upgrades land here, and so would a first install whose log no longer
-    # holds the line (rotated away, or ADMIN_INITIAL_PASSWORD was set).
+    # holds the line (rotated away, or the password was supplied externally).
     echo "  Login:   open the URL above and sign in"
     echo "           First install and no password shown? Set a new one with:"
     # Through the entrypoint, like the panel itself: it fixes ownership of the
     # data directory and drops to the panel user, so the reset never leaves
     # root-owned database files behind.
-    echo "           docker compose -f $COMPOSE_FILE exec panel relaypanel-entrypoint ./relay-panel reset-admin-password"
+    echo "           docker compose -f $COMPOSE_FILE exec panel relaypanel-entrypoint ./relay-panel reset-admin-password ${CONFIGURED_ADMIN_USERNAME}"
 fi
+unset CUSTOM_ADMIN_PASSWORD INITIAL_ADMIN_LOGIN_LINE INITIAL_ADMIN_USERNAME INITIAL_ADMIN_PASSWORD
 if [ "${RELAYPANEL_WITH_NODE:-0}" != "1" ]; then
     echo ""
     echo "  Only the panel is running. To forward traffic, install relay-node"

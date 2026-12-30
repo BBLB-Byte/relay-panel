@@ -272,16 +272,22 @@ impl UserRepository for SqliteRepository {
         Ok(count)
     }
 
-    async fn replace_placeholder_admin_password(&self, hash: &str) -> Result<(), DbError> {
-        // Also set must_change_password so the seeded "admin123" forces a change
-        // on first login. This fires ONLY while the password is still the
-        // placeholder (first boot); once the admin sets a real password the LIKE
-        // guard never matches again, so we never re-flag a real account.
+    async fn replace_placeholder_admin_credentials(
+        &self,
+        username: &str,
+        hash: &str,
+        must_change_password: bool,
+    ) -> Result<(), DbError> {
+        // This fires ONLY while the password is still the placeholder (first
+        // boot); once the admin sets a real password the LIKE guard never
+        // matches again, so an existing account is never renamed or re-hashed.
         sqlx::query(
-            "UPDATE users SET password = ?, must_change_password = 1 \
+            "UPDATE users SET username = ?, password = ?, must_change_password = ? \
              WHERE id = 1 AND password LIKE '$2b$12$PLACEHOLDER%'",
         )
+        .bind(username)
         .bind(hash)
+        .bind(must_change_password)
         .execute(&self.pool)
         .await?;
         Ok(())

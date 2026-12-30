@@ -114,7 +114,7 @@ if [ "${1:-}" = "compose" ]; then
         *' up -d'*)
             printf 'UP %s\n' "$*" >> "$log"
             [ -n "${HARNESS_UP_FAILS:-}" ] && { echo 'compose up exploded' >&2; exit 1; }
-            env | grep -E '^(RELAYPANEL_WEB_MODE|RELAYPANEL_PANEL_PORT_BINDING|RELAYPANEL_DOMAIN|PUBLIC_PANEL_URL|REVERSE_PROXY_EXTERNAL|ACME_EMAIL|CADDY_ACME_EMAIL_DIRECTIVE|RELAYPANEL_DB_MODE)=' | sort >> "$log"
+            env | grep -E '^(RELAYPANEL_WEB_MODE|RELAYPANEL_PANEL_PORT_BINDING|RELAYPANEL_DOMAIN|PUBLIC_PANEL_URL|REVERSE_PROXY_EXTERNAL|ACME_EMAIL|CADDY_ACME_EMAIL_DIRECTIVE|RELAYPANEL_DB_MODE|ADMIN_USERNAME|ADMIN_INITIAL_PASSWORD)=' | sort >> "$log"
             exit 0
             ;;
     esac
@@ -184,6 +184,23 @@ dir=${res%|*}; log=${res#*|}
 assert_file_has "$dir/.env" 'RELAYPANEL_WEB_MODE=direct'
 assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:9851'
 pass 'fresh direct mode persists and binds public port'
+
+# Fresh install with custom admin credentials: values reach Compose, the
+# username is remembered, the password is not written to .env, and the summary
+# prints both the URL and login.
+res=$(run_case fresh-custom-admin env ADMIN_USERNAME=root_admin ADMIN_INITIAL_PASSWORD='StrongPass123!')
+dir=${res%|*}; log=${res#*|}
+assert_file_has "$dir/.env" 'ADMIN_USERNAME=root_admin'
+assert_log_has "$log" 'ADMIN_USERNAME=root_admin'
+assert_log_has "$log" 'ADMIN_INITIAL_PASSWORD=StrongPass123!'
+if grep -q '^ADMIN_INITIAL_PASSWORD=' "$dir/.env"; then
+    fail 'custom admin password must not be written to .env'
+fi
+grep -Fq '  Login:   root_admin / StrongPass123!' "/tmp/rp-fresh-custom-admin.out" \
+    || fail 'summary did not print custom admin login'
+grep -Fq '  URL:' "/tmp/rp-fresh-custom-admin.out" \
+    || fail 'summary did not print panel URL'
+pass 'fresh install accepts custom admin username/password and prints URL + login'
 
 # Env-selected Caddy must persist mode/domain/public URL and use localhost panel.
 res=$(run_case env-caddy env RELAYPANEL_WEB_MODE=caddy RELAYPANEL_DOMAIN=panel.example.com ACME_EMAIL=admin@example.com)

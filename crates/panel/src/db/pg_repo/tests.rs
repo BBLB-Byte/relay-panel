@@ -474,18 +474,20 @@ async fn pg_user_placeholder_password_methods_round_trip() {
         return;
     };
     assert_eq!(db.count_placeholder_admin_password().await.unwrap(), 1);
-    db.replace_placeholder_admin_password("$2b$12$realhash")
+    db.replace_placeholder_admin_credentials("root_admin", "$2b$12$realhash", false)
         .await
         .unwrap();
     assert_eq!(db.count_placeholder_admin_password().await.unwrap(), 0);
-    db.replace_placeholder_admin_password("$2b$12$other")
+    db.replace_placeholder_admin_credentials("other", "$2b$12$other", true)
         .await
         .unwrap();
-    let stored: (String,) = sqlx::query_as("SELECT password FROM users WHERE id = 1")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(stored.0, "$2b$12$realhash");
+    let stored: (String, String) =
+        sqlx::query_as("SELECT username, password FROM users WHERE id = 1")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored.0, "root_admin");
+    assert_eq!(stored.1, "$2b$12$realhash");
     cleanup(&db).await;
 }
 

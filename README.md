@@ -43,7 +43,16 @@ Debian / Ubuntu 服务器可直接执行：
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置、构建并启动面板。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置、构建并启动面板，并在完成后输出访问地址和管理员登录信息。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
+
+不传参数时，脚本会在终端提示输入管理员用户名和密码；直接回车则用户名使用 `admin`，密码自动生成。也可以直接指定：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash -s -- \
+  --username myadmin --password 'YourStrongPassword'
+```
+
+用户名只能包含字母、数字和下划线（1-64 位），密码长度为 8-72 字节。自定义密码不会写入 `.env`，仅在首次初始化时传入容器；设置自定义密码后首次登录不会强制改密。这些凭证只在首次初始化时生效，已安装实例请登录后在个人中心修改。
 
 ### 手动部署面板
 
@@ -60,13 +69,13 @@ cd relay-panel
 sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ```
 
-`deploy.sh` 会自动生成 `.env`、启动面板并检查 `/api/v1/health`。首次启动的初始管理员密码会打印在面板日志中：
+`deploy.sh` 会自动生成 `.env`、启动面板并检查 `/api/v1/health`。未设置自定义管理员密码时，首次启动的随机密码会打印在面板日志中：也可以手动在 `.env` 中设置 `ADMIN_USERNAME` 和 `ADMIN_INITIAL_PASSWORD`。
 
 ```bash
 docker compose logs panel
 ```
 
-访问 `http://<服务器IP>:9851`，使用 `admin` 登录并按提示修改密码。
+访问 `http://<服务器IP>:9851`，使用 `admin`（或自定义用户名）登录；随机密码首次登录会提示修改。
 
 如果之后忘记管理员密码：
 

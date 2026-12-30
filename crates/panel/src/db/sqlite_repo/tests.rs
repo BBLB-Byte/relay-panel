@@ -531,22 +531,24 @@ async fn user_placeholder_password_methods_round_trip() {
     // count should start at 1.
     assert_eq!(db.count_placeholder_admin_password().await.unwrap(), 1);
 
-    // Replace it with a real hash; count must drop to 0 and the row updates.
-    db.replace_placeholder_admin_password("$2b$12$realhash")
+    // Replace the seeded admin with custom credentials; count must drop to 0.
+    db.replace_placeholder_admin_credentials("root_admin", "$2b$12$realhash", false)
         .await
         .unwrap();
     assert_eq!(db.count_placeholder_admin_password().await.unwrap(), 0);
 
     // A second replace is a no-op (the WHERE no longer matches).
-    db.replace_placeholder_admin_password("$2b$12$other")
+    db.replace_placeholder_admin_credentials("other", "$2b$12$other", true)
         .await
         .unwrap();
-    let stored: (String,) = sqlx::query_as("SELECT password FROM users WHERE id = 1")
-        .fetch_one(&db.pool)
-        .await
-        .unwrap();
+    let stored: (String, String) =
+        sqlx::query_as("SELECT username, password FROM users WHERE id = 1")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(stored.0, "root_admin", "second replace must not rename");
     assert_eq!(
-        stored.0, "$2b$12$realhash",
+        stored.1, "$2b$12$realhash",
         "second replace must not overwrite"
     );
 }

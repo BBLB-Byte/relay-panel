@@ -38,8 +38,13 @@ services:
       - PANEL_KEY=${PANEL_KEY:?PANEL_KEY must be set (see header comment in docker-compose.yaml)}
       # OPTIONAL — the public URL nodes should use to reach the panel.
       - PUBLIC_PANEL_URL=${PUBLIC_PANEL_URL:-}
-      # OPTIONAL — password for the first-boot `admin` account. Unset: a random
-      # one is generated and printed once in the panel log (docker compose logs panel).
+      # OPTIONAL — first-boot admin username (1-64 ASCII letters, digits, or
+      # underscores). Only used while the seeded admin password is still the
+      # first-boot placeholder; later username changes are done in the panel.
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-}
+      # OPTIONAL — first-boot admin password (8-72 bytes). If set, it is used
+      # as the chosen initial password without forcing a change at first login.
+      # Unset: a random one is generated and printed once in the panel log.
       - ADMIN_INITIAL_PASSWORD=${ADMIN_INITIAL_PASSWORD:-}
       # v0.4.19 — node-level GeoIP is now ON by default. The panel resolves
       # each node's public IP to a country flag via built-in providers

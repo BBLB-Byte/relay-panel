@@ -391,7 +391,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_fr_port_udp
     WHERE protocol IN ('udp', 'tcp_udp');
 
 -- Default admin user (password: admin123, will be hashed on init via the
--- same UserRepository::replace_placeholder_admin_password path SQLite uses).
+-- same UserRepository::replace_placeholder_admin_credentials path SQLite uses).
 -- id=1 is pinned so FK references (device_groups.uid, forward_rules.uid, etc.)
 -- resolve to a stable admin row across fresh deployments. ON CONFLICT (id) DO
 -- NOTHING makes re-runs idempotent. admin=TRUE (PG boolean literal).

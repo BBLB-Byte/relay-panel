@@ -4,6 +4,13 @@
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash -s -- \
+#     --username myadmin --password 'YourStrongPassword'
+#
+# Options:
+#   -u, --username USER   Initial admin username (default: prompt, or admin)
+#   -p, --password PASS   Initial admin password (8-72 bytes; omit to prompt
+#                         or generate a random one when non-interactive)
 #
 # Where GitHub is slow or blocked (mainland China), the repository and the
 # container images are fetched through public download mirrors when GitHub /
@@ -56,6 +63,68 @@ if [ "$DEBUG" = "1" ]; then
     GIT_QUIET=""
 else
     GIT_QUIET="--quiet"
+fi
+
+# ---------- 0. Optional first-boot admin credentials ----------
+ADMIN_USERNAME_ARG="${ADMIN_USERNAME:-}"
+ADMIN_PASSWORD_ARG="${ADMIN_INITIAL_PASSWORD:-}"
+
+usage() {
+    cat <<'EOF'
+RelayPanel one-line installer
+
+Usage:
+  curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash -s -- \
+    --username myadmin --password 'YourStrongPassword'
+
+Options:
+  -u, --username USER   Initial admin username (default: prompt, or admin)
+  -p, --password PASS   Initial admin password (8-72 bytes; omit to prompt
+                        or generate a random one when non-interactive)
+  -h, --help            Show this help
+
+The installer also accepts ADMIN_USERNAME and ADMIN_INITIAL_PASSWORD from the
+environment. The password is passed to the first panel start and is not stored
+in .env.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -u|--username)
+            [ $# -ge 2 ] || fail "Missing value for $1"
+            ADMIN_USERNAME_ARG="$2"
+            shift 2
+            ;;
+        --username=*)
+            ADMIN_USERNAME_ARG="${1#*=}"
+            shift
+            ;;
+        -p|--password)
+            [ $# -ge 2 ] || fail "Missing value for $1"
+            ADMIN_PASSWORD_ARG="$2"
+            shift 2
+            ;;
+        --password=*)
+            ADMIN_PASSWORD_ARG="${1#*=}"
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            fail "Unknown option: $1 (use --help)"
+            ;;
+    esac
+done
+
+if [ -n "$ADMIN_USERNAME_ARG" ]; then
+    export ADMIN_USERNAME="$ADMIN_USERNAME_ARG"
+fi
+if [ -n "$ADMIN_PASSWORD_ARG" ]; then
+    export ADMIN_INITIAL_PASSWORD="$ADMIN_PASSWORD_ARG"
 fi
 
 # ---------- 1. Platform check ----------

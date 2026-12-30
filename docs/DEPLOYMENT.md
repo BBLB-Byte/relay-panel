@@ -18,7 +18,16 @@ only supported runtime.
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置，并默认启用本地源码构建（`RELAYPANEL_BUILD_LOCAL=1`）后运行 `deploy.sh`。默认访问端口为 `9851`；再次执行同一命令可更新。当前尚未发布 GHCR 镜像，因此默认使用源码构建。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置，并默认启用本地源码构建（`RELAYPANEL_BUILD_LOCAL=1`）后运行 `deploy.sh`。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前尚未发布 GHCR 镜像，因此默认使用源码构建。
+
+不传参数时会在终端提示输入管理员用户名和密码（直接回车则用户名为 `admin`、密码随机生成）。也可以直接指定：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash -s -- \
+  --username myadmin --password 'YourStrongPassword'
+```
+
+用户名必须为 1-64 位 ASCII 字母、数字或下划线；密码必须为 8-72 字节。自定义密码只在首次初始化时传给容器，不会写入 `.env`，并且首次登录不会强制改密。
 
 ## 手动部署
 
@@ -116,7 +125,7 @@ rm -rf /opt/relay-node
 ### 1. Clone
 
 ```bash
-git clone git@github.com:BBLB-Byte/relay-panel.git
+git clone https://github.com/BBLB-Byte/relay-panel.git
 cd relay-panel
 ```
 
@@ -133,6 +142,9 @@ NODE_TOKEN=<paste a node token from the UI later>
 # Optional: set when the panel is behind a domain/reverse proxy so the
 # "Copy Install Command" button emits the right URL for nodes.
 PUBLIC_PANEL_URL=https://panel.example.com
+# Optional: first-boot admin credentials (omit for admin + random password).
+ADMIN_USERNAME=myadmin
+ADMIN_INITIAL_PASSWORD=YourStrongPassword
 # DATABASE_URL controls the database backend.  Defaults to SQLite.
 # See "Database modes" section below.
 DATABASE_URL=sqlite:/app/data/data.db?mode=rwc
@@ -255,11 +267,10 @@ curl http://127.0.0.1:9851/
 # login works?
 curl -X POST http://127.0.0.1:9851/api/v1/auth/login \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"<initial-password>"}'
+  -d '{"username":"<admin-username>","password":"<initial-password>"}'
 ```
 
-Open `http://<server-ip>:9851` in a browser. Login `admin` with the initial password: set `ADMIN_INITIAL_PASSWORD` in `.env` before first start, or read the random one the panel prints once in its log (`docker compose logs panel`).
-The panel forces a password change on this first login — pick a strong one.
+Open `http://<server-ip>:9851` in a browser. The default account is `admin`; set `ADMIN_USERNAME` and `ADMIN_INITIAL_PASSWORD` before first start to choose both. A custom password is accepted as the initial password (no forced change), while an unset `ADMIN_INITIAL_PASSWORD` generates a random password printed once in the panel log (`docker compose logs panel`), which must be changed on first login.
 
 ### 5. View logs
 

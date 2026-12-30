@@ -3,6 +3,7 @@ use crate::db::repo::UserRepository;
 use crate::db::schema::{run_migrations, SCHEMA_SQL};
 use crate::db::sqlite_repo::SqliteRepository;
 use crate::service::password::{generate_password, validate_password};
+use crate::service::users::validate_username;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 use std::str::FromStr;
 
@@ -70,19 +71,41 @@ pub async fn init_db(database_url: &str) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-/// The bcrypt hash for the first-boot admin password.
+struct InitialAdminCredentials {
+    username: String,
+    password_hash: String,
+    must_change_password: bool,
+}
+
+/// Build the first-boot admin credentials.
 ///
-/// No fixed default: a published `admin/admin123` is a working login for
-/// anyone who reaches a fresh panel before its owner does. The operator sets
-/// `ADMIN_INITIAL_PASSWORD`; without it (or with one that fails the password
-/// policy) a random password is generated and written to the log ONCE, at
-/// WARN, so `docker logs` shows it. The account still has must_change_password.
-fn initial_admin_password_hash() -> Result<String, sqlx::Error> {
+/// `ADMIN_USERNAME` is optional (default `admin`) and must match the username
+/// policy. `ADMIN_INITIAL_PASSWORD` is optional: when set to a valid password,
+/// it is treated as the operator's chosen password and first-login password
+/// change is not forced. Otherwise a random password is generated and written
+/// to the log ONCE, at WARN, with must_change_password set.
+fn initial_admin_credentials() -> Result<InitialAdminCredentials, sqlx::Error> {
+    let username = std::env::var("ADMIN_USERNAME")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .map(|candidate| {
+            if validate_username(&candidate) {
+                candidate
+            } else {
+                tracing::warn!(
+                    "ADMIN_USERNAME ignored: it must be 1..=64 ASCII letters, digits, or underscores; using `admin`"
+                );
+                "admin".to_string()
+            }
+        })
+        .unwrap_or_else(|| "admin".to_string());
+
     let from_env = std::env::var("ADMIN_INITIAL_PASSWORD")
         .ok()
         .filter(|v| !v.is_empty());
-    let password = match from_env {
-        Some(p) if validate_password(&p).is_ok() => p,
+    let (password, must_change_password) = match from_env {
+        Some(p) if validate_password(&p).is_ok() => (p, false),
         other => {
             if other.is_some() {
                 tracing::warn!(
@@ -91,13 +114,19 @@ fn initial_admin_password_hash() -> Result<String, sqlx::Error> {
             }
             let p = generate_password();
             tracing::warn!(
-                "initial admin login: username `admin`, password `{p}` — shown only this once; \
+                "initial admin login: username `{username}`, password `{p}` — shown only this once; \
                  you must change it at first login (or run `relay-panel reset-admin-password`)"
             );
-            p
+            (p, true)
         }
     };
-    bcrypt::hash(&password, 12).map_err(|e| sqlx::Error::Protocol(format!("bcrypt: {e}")))
+    let password_hash =
+        bcrypt::hash(&password, 12).map_err(|e| sqlx::Error::Protocol(format!("bcrypt: {e}")))?;
+    Ok(InitialAdminCredentials {
+        username,
+        password_hash,
+        must_change_password,
+    })
 }
 
 /// Hash the initial admin password into users(id=1) IF AND ONLY IF the
@@ -127,11 +156,18 @@ pub async fn hash_default_admin_password_if_placeholder(
         .await
         .map_err(db_err_to_sqlx)?;
     if needs_hash > 0 {
-        let hashed = initial_admin_password_hash()?;
-        repo.replace_placeholder_admin_password(&hashed)
-            .await
-            .map_err(db_err_to_sqlx)?;
-        tracing::info!("set the initial admin password (first boot placeholder -> bcrypt)");
+        let credentials = initial_admin_credentials()?;
+        repo.replace_placeholder_admin_credentials(
+            &credentials.username,
+            &credentials.password_hash,
+            credentials.must_change_password,
+        )
+        .await
+        .map_err(db_err_to_sqlx)?;
+        tracing::info!(
+            "set the initial admin credentials for `{}` (first boot placeholder -> bcrypt)",
+            credentials.username
+        );
     }
     Ok(())
 }
@@ -208,11 +244,18 @@ async fn hash_default_admin_password_if_placeholder_pg(
         .await
         .map_err(db_err_to_sqlx)?;
     if needs_hash > 0 {
-        let hashed = initial_admin_password_hash()?;
-        repo.replace_placeholder_admin_password(&hashed)
-            .await
-            .map_err(db_err_to_sqlx)?;
-        tracing::info!("set the initial admin password (first boot placeholder -> bcrypt)");
+        let credentials = initial_admin_credentials()?;
+        repo.replace_placeholder_admin_credentials(
+            &credentials.username,
+            &credentials.password_hash,
+            credentials.must_change_password,
+        )
+        .await
+        .map_err(db_err_to_sqlx)?;
+        tracing::info!(
+            "set the initial admin credentials for `{}` (first boot placeholder -> bcrypt)",
+            credentials.username
+        );
     }
     Ok(())
 }
@@ -232,35 +275,48 @@ pub fn is_postgres_url(database_url: &str) -> bool {
 mod initial_password_tests {
     use super::*;
 
-    async fn admin_hash(dir: &std::path::Path, name: &str) -> String {
+    async fn admin_row(dir: &std::path::Path, name: &str) -> (String, String, i64) {
         let url = format!("sqlite:{}?mode=rwc", dir.join(name).display());
         let pool = init_db(&url).await.unwrap();
-        sqlx::query_scalar("SELECT password FROM users WHERE id = 1")
+        sqlx::query_as("SELECT username, password, must_change_password FROM users WHERE id = 1")
             .fetch_one(&pool)
             .await
             .unwrap()
     }
 
-    /// One test (env vars are process-global): no fixed default password, the
-    /// operator's ADMIN_INITIAL_PASSWORD is honoured, and an invalid one falls
-    /// back to a random password instead of a weak one.
+    /// One test (env vars are process-global): first-boot admin username and
+    /// password are configurable, invalid values fall back safely, and only a
+    /// generated fallback password forces a change on first login.
     #[tokio::test]
-    async fn first_boot_admin_password_is_not_a_fixed_default() {
+    async fn first_boot_admin_credentials_are_configurable() {
         let dir = std::env::temp_dir().join(format!("relay-init-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
+        std::env::remove_var("ADMIN_USERNAME");
         std::env::remove_var("ADMIN_INITIAL_PASSWORD");
-        let random = admin_hash(&dir, "a.db").await;
+        let (username, random, must_change) = admin_row(&dir, "a.db").await;
+        assert_eq!(username, "admin");
         assert!(!bcrypt::verify("admin123", &random).unwrap());
+        assert_ne!(must_change, 0, "generated password must force a change");
 
+        std::env::set_var("ADMIN_USERNAME", "root_admin");
         std::env::set_var("ADMIN_INITIAL_PASSWORD", "operator-chosen-1");
-        let chosen = admin_hash(&dir, "b.db").await;
+        let (username, chosen, must_change) = admin_row(&dir, "b.db").await;
+        assert_eq!(username, "root_admin");
         assert!(bcrypt::verify("operator-chosen-1", &chosen).unwrap());
+        assert_eq!(must_change, 0, "custom password must not force a change");
 
+        std::env::set_var("ADMIN_USERNAME", "bad-name");
         std::env::set_var("ADMIN_INITIAL_PASSWORD", "short");
-        let fallback = admin_hash(&dir, "c.db").await;
+        let (username, fallback, must_change) = admin_row(&dir, "c.db").await;
+        assert_eq!(username, "admin", "invalid username falls back to admin");
         assert!(!bcrypt::verify("short", &fallback).unwrap());
+        assert_ne!(
+            must_change, 0,
+            "generated fallback password forces a change"
+        );
 
+        std::env::remove_var("ADMIN_USERNAME");
         std::env::remove_var("ADMIN_INITIAL_PASSWORD");
         std::fs::remove_dir_all(&dir).ok();
     }

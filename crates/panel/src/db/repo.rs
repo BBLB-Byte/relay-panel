@@ -246,8 +246,14 @@ pub trait UserRepository: Send + Sync {
     async fn delete_user_cascade(&self, uid: i64) -> Result<u64, DbError>;
     /// Count users with placeholder admin password (system boot check).
     async fn count_placeholder_admin_password(&self) -> Result<i64, DbError>;
-    /// Replace placeholder admin password with a real hash (system boot).
-    async fn replace_placeholder_admin_password(&self, hash: &str) -> Result<(), DbError>;
+    /// Replace the placeholder admin username/password and set the first-boot
+    /// password-change flag (system boot).
+    async fn replace_placeholder_admin_credentials(
+        &self,
+        username: &str,
+        hash: &str,
+        must_change_password: bool,
+    ) -> Result<(), DbError>;
 }
 
 // ── Rule (forward_rules) ──
