@@ -156,7 +156,7 @@ pub const MIN_AUTO_RESTART_MINUTES: i32 = 5;
 /// Max length (in Unicode scalar values) of `ForwardRule::category`.
 pub const MAX_RULE_CATEGORY_LEN: usize = 32;
 
-#[derive(Debug, Serialize, Deserialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct DeviceGroup {
     pub id: i64,
     pub name: String,

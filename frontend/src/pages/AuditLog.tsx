@@ -39,6 +39,7 @@ const ACTIONS = [
   'revoke_api_token',
   'revoke_session',
   'revoke_all_sessions',
+  'import_config',
 ] as const;
 
 /** Actions that destroy something get a red tag, so a delete stands out when
@@ -124,6 +125,7 @@ export default function AuditLog() {
     if (type === 'settings') {
       if (id === 'notify') return t('auditTargetSettingsNotify');
       if (id === 'site') return t('auditTargetSettingsSite');
+      if (id === 'backup') return t('auditTargetSettingsBackup');
       return t('auditTargetSettings');
     }
     return id ? `${targetTypeLabel(type)} ${id}` : targetTypeLabel(type);

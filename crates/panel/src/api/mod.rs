@@ -8,6 +8,7 @@ pub mod admin;
 pub mod audit;
 pub mod auth;
 pub mod auth_throttle;
+pub mod config_backup;
 pub mod diagnose;
 pub mod geoip;
 pub mod groups;
@@ -60,7 +61,15 @@ pub fn routes() -> Router<AppState> {
         .route("/user/password", axum::routing::put(admin::change_password))
         // Any authenticated user can read their own account info (no password).
         .route("/user/me", axum::routing::get(admin::get_me))
-        // Admin security extensions: TOTP, login IP allowlist, API tokens and sessions.
+        // Configuration backup, export and restore.
+        .route(
+            "/admin/config/export",
+            axum::routing::get(config_backup::export_config),
+        )
+        .route(
+            "/admin/config/import",
+            axum::routing::post(config_backup::import_config),
+        ) // Admin security extensions: TOTP, login IP allowlist, API tokens and sessions.
         .route(
             "/admin/security",
             axum::routing::get(security::get_security),

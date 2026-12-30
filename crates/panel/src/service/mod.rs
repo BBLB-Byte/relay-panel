@@ -1,5 +1,6 @@
 pub mod audit;
 pub mod auto_restart;
+pub mod config_backup;
 pub mod groups;
 pub mod history_prune;
 pub mod latency;

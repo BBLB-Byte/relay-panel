@@ -450,6 +450,34 @@ export interface CreateApiTokenResponse {
   record: ApiTokenPublic;
 }
 
+/** Logical configuration backup (GET /admin/config/export). */
+export interface ConfigBackup {
+  schema_version: number;
+  exported_at: string;
+  app_version: string;
+  includes_secrets: boolean;
+  groups: unknown[];
+  profiles: unknown[];
+  rules: unknown[];
+  site: Record<string, unknown> | null;
+  notify: Record<string, unknown> | null;
+  latency: unknown[];
+}
+
+export type ConfigImportMode = 'merge' | 'replace';
+
+export interface ConfigImportSummary {
+  mode: ConfigImportMode;
+  groups_created: number;
+  groups_updated: number;
+  profiles_created: number;
+  profiles_updated: number;
+  rules_created: number;
+  rules_updated: number;
+  latency_groups_restored: number;
+  settings_restored: boolean;
+}
+
 // === v0.4.8: rule diagnosis ===  === v0.4.9: TCP-only + panel→ingress probe ===
 
 /** Outcome of probing ONE target from the node (TCP-only since v0.4.9).

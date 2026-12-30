@@ -130,7 +130,7 @@ pub async fn get_interval(db: &dyn Repository, group_id: i64) -> Result<u32, DbE
         .unwrap_or(LATENCY_DEFAULT_INTERVAL_SECS))
 }
 
-async fn set_interval(db: &dyn Repository, group_id: i64, secs: u32) -> Result<(), DbError> {
+pub async fn set_interval(db: &dyn Repository, group_id: i64, secs: u32) -> Result<(), DbError> {
     let json = serde_json::to_string(&StoredConfig {
         interval_secs: secs,
     })
