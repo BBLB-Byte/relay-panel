@@ -1,0 +1,73 @@
+# 修改记录
+
+本仓库是 `BBLB-Byte/relay-panel` 的私有自用版本，基于原开源项目进行精简和定制。仓库保持 **Private**，不对公众开放。本文档记录相对上游的主要修改，方便查看和后续维护。
+
+## 2026-12-30：固定为纯中文界面并补充修改记录
+
+- 移除登录页右上角、桌面端顶部栏和移动端“更多”菜单中的中英文切换入口。
+- 移除前端语言状态、`relaypanel_lang` 本地存储、英文词典 `frontend/src/i18n/en-US.ts` 和 Ant Design 英文语言包。
+- 前端固定使用 `zh-CN` 中文词典和 `zhCN_antd` 语言包，页面语言固定为 `zh-CN`。
+- `README.md` 改为中文主文档，删除重复的 `README.zh-CN.md` 双语入口，并同步更新相关脚本和文档链接。
+- 新增本修改记录文档，并在 README 顶部和文档导航中提供入口。
+- 保留国家/地区旗帜图标，它们用于节点地区展示，不是语言切换功能。
+
+## 2026-12-30：私有单管理员自用化（提交 `c6fe1e7`）
+
+- 删除套餐商店、套餐管理、卡密管理、充值/计费页面、路由、接口、服务和相关数据代码。
+- 删除公开注册页面、注册接口和注册设置，不开放注册，登录页不显示注册按钮。
+- 删除用户管理页面及 `/admin/users*` 相关接口，系统只保留单管理员自用模式。
+- 删除公告管理页面、公告接口及相关服务。
+- 删除邮件 / SMTP 通知配置和发送逻辑，保留 Telegram 通知。
+- 删除基础设置页面（注册与套餐配置）及相关接口；系统设置菜单仅保留站点设置、通知设置和操作审计。
+- 个人中心新增修改当前账号用户名的功能，修改密码功能保持不变。
+- 同步更新前端路由与菜单、后端接口与数据库代码、测试、文档和界面截图。
+
+## 2026-12-30：品牌与安装入口清理（提交 `ca25c7d`）
+
+- 将 README、界面链接、Docker 镜像、发布工作流、安装脚本、更新脚本、节点安装脚本和文档中的仓库地址统一为 `BBLB-Byte/relay-panel`。
+- 将面板和节点镜像地址改为 `ghcr.io/bblb-byte/relay-panel-*`。
+- 移除对原项目旧域名和旧下载镜像地址的依赖。
+- 私有仓库部署方式改为使用当前私有仓库克隆，并在本地构建：
+  ```bash
+  git clone git@github.com:BBLB-Byte/relay-panel.git
+  cd relay-panel
+  sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+  ```
+- 保留原项目 Apache-2.0 许可证和版权归属说明。
+
+## 保留的功能
+
+- TCP/UDP 转发规则、故障转移、轮询负载均衡、DDNS 目标和熔断恢复。
+- PROXY protocol、多跳级联、按规则限速和并发连接数限制。
+- 设备分组、节点状态、节点一键升级、网络监控和流量历史。
+- 操作审计、站点设置、Telegram 通知和个人中心。
+- 单管理员安全策略：首次登录强制修改密码、JWT 会话和节点 Bearer Token。
+- 账号自助修改用户名和密码。
+
+## 验证记录
+
+每次修改后在本地执行以下检查，确认类型、测试、构建和发布脚本均正常：
+
+```bash
+cd frontend
+npm run typecheck
+npm run lint
+npm run test
+npm run build
+```
+
+```bash
+# 在仓库根目录使用 Git Bash 执行
+bash scripts/release-check.sh panel 1.3.10
+bash scripts/release-check.sh node 1.3.6
+```
+
+本次验证结果：前端类型检查、Lint、49 个测试文件共 754 项测试和生产构建全部通过；`release-check.sh panel 1.3.10` 与 `release-check.sh node 1.3.6` 均为 0 FAIL。
+
+如修改了 Rust 代码，另外执行：
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --no-fail-fast
+```

@@ -6,8 +6,6 @@
 
 本文档覆盖：**二进制说明、安装、配置、更新、卸载、故障排查、注意事项。**
 
-> 英文版见 [NODE.md](./NODE.md)。
-
 ---
 
 ## 二进制
@@ -503,6 +501,5 @@ curl -fL -o relay-node \
 
 ## 相关文档
 - [DEPLOYMENT.md](./DEPLOYMENT.md) —— 面板本身的部署（Docker Compose）
-- [NODE.md](./NODE.md) —— 本文档的英文版
-- [../README.zh-CN.md](../README.zh-CN.md) —— 项目总览（中文）
+- [../README.md](../README.md) —— 项目总览（中文）
 - [../CHANGELOG.md](../CHANGELOG.md) —— 版本历史

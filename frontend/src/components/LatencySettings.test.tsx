@@ -14,8 +14,6 @@ const ok = <T,>(data: T) => ({ code: 0, message: 'ok', data });
 
 const realT = {
   t: (k: keyof typeof zhCN) => zhCN[k],
-  lang: 'zh-CN' as const,
-  setLang: () => {},
 };
 
 function target(id: number, over: Partial<LatencyTarget> = {}): LatencyTarget {

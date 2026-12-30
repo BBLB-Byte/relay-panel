@@ -1,11 +1,10 @@
-import { Layout, Menu, Button, Space, Typography, Segmented, Modal, Form, Input, message, Spin, Tooltip, Drawer, Dropdown } from 'antd';
+import { Layout, Menu, Button, Space, Typography, Modal, Form, Input, message, Spin, Tooltip, Drawer, Dropdown } from 'antd';
 import type { MenuProps } from 'antd';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useEffect, useState, Suspense } from 'react';
 import {
   MenuOutlined,
   EllipsisOutlined,
-  TranslationOutlined,
   DashboardOutlined,
   ApiOutlined,
   CloudServerOutlined,
@@ -31,7 +30,7 @@ const { Text } = Typography;
 export default function MainLayout() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const { isAdmin, user, logout: authLogout } = useAuth();
   const site = useSite();
   const [changePwOpen, setChangePwOpen] = useState(false);
@@ -199,15 +198,13 @@ export default function MainLayout() {
   const moreItems: MenuProps['items'] = [
     { key: 'who', label: `${user?.username ?? ''} · ${isAdmin ? t('admin') : t('user')}`, disabled: true },
     { type: 'divider' },
-    { key: 'lang', icon: <TranslationOutlined />, label: lang === 'zh-CN' ? t('langEnUS') : t('langZhCN') },
     { key: 'password', icon: <LockOutlined />, label: t('changePassword') },
     { key: 'github', icon: <GithubOutlined />, label: 'GitHub' },
     { type: 'divider' },
     { key: 'logout', icon: <LogoutOutlined />, label: t('logout'), danger: true },
   ];
   const onMore: MenuProps['onClick'] = ({ key }) => {
-    if (key === 'lang') setLang(lang === 'zh-CN' ? 'en-US' : 'zh-CN');
-    else if (key === 'password') setChangePwOpen(true);
+    if (key === 'password') setChangePwOpen(true);
     else if (key === 'github') window.open('https://github.com/BBLB-Byte/relay-panel', '_blank', 'noopener,noreferrer');
     else if (key === 'logout') logout();
   };
@@ -303,15 +300,6 @@ export default function MainLayout() {
                 )}
               </div>
               <Space size={12}>
-                <Segmented
-                  size="small"
-                  value={lang}
-                  onChange={(v) => setLang(v as 'zh-CN' | 'en-US')}
-                  options={[
-                    { value: 'zh-CN', label: t('langZhCN') },
-                    { value: 'en-US', label: t('langEnUS') },
-                  ]}
-                />
                 <Tooltip title="GitHub">
                   <Button
                     type="text"

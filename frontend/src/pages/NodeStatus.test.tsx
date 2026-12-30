@@ -583,8 +583,6 @@ describe('NodeStatus control channel', () => {
 describe('NodeStatus one-click upgrade', () => {
   const realT = {
     t: (key: keyof typeof zhCN) => zhCN[key] as string,
-    lang: 'zh-CN' as const,
-    setLang: () => {},
   };
   const behind = { online: true, install_method: 'systemd', ws_connected: true, node_version: '1.0.0' };
   const fleet = [

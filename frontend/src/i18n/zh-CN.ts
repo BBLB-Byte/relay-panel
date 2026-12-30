@@ -399,10 +399,6 @@ export const zhCN = {
   systemUptimeShort: '系统',
   processUptimeShort: '进程',
 
-  // Language switcher
-  langZhCN: '中文',
-  langEnUS: 'English',
-
   // Edit / update
   editGroup: '编辑分组',
   editRule: '编辑规则',

@@ -49,7 +49,7 @@ describe('NodeDetailDrawer desensitization', () => {
 // ── v1.2.13: the CPU model row (node-v1.2.7+ reports model + core count) ──
 describe('NodeDetailDrawer CPU model', () => {
   // Real Chinese strings, so the "{n} 核" template is exercised too.
-  const zh = { t: (k: keyof typeof zhCN) => zhCN[k], lang: 'zh-CN' as const, setLang: () => {} };
+  const zh = { t: (k: keyof typeof zhCN) => zhCN[k] };
   const renderZh = (row: NodeDisplayRow, isAdmin = true) =>
     render(
       <I18nContext.Provider value={zh}>
@@ -116,7 +116,7 @@ describe('NodeDetailDrawer CPU model', () => {
 // The disk row lists every disk a node reports (nodes after node-v1.2.9); one
 // disk, or an older node's none, keeps the single line it has always had.
 describe('NodeDetailDrawer disks', () => {
-  const zh = { t: (k: keyof typeof zhCN) => zhCN[k], lang: 'zh-CN' as const, setLang: () => {} };
+  const zh = { t: (k: keyof typeof zhCN) => zhCN[k] };
   const GB = 1024 ** 3;
   const primary = { disk_usage_percent: 40, disk_used: 4 * GB, disk_total: 10 * GB, disk_mount: '/' };
   const root = { mount: '/', fs_type: 'ext4', total: 10 * GB, used: 4 * GB };

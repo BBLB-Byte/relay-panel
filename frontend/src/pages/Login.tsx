@@ -1,4 +1,4 @@
-import { Form, Input, Button, Card, message, Typography, Segmented, Alert } from 'antd';
+import { Form, Input, Button, Card, message, Typography, Alert } from 'antd';
 import { UserOutlined, LockOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
@@ -12,7 +12,7 @@ const { Title, Text } = Typography;
 
 export default function Login() {
   const navigate = useNavigate();
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const { login } = useAuth();
   const site = useSite();
   // v0.4.22: whether to show the "change default password" security banner.
@@ -53,17 +53,6 @@ export default function Login() {
 
   return (
     <div className="rp-auth-shell">
-      <div style={{ position: 'absolute', top: 'max(20px, env(safe-area-inset-top))', right: 24 }}>
-        <Segmented
-          size="small"
-          value={lang}
-          onChange={(v) => setLang(v as 'zh-CN' | 'en-US')}
-          options={[
-            { value: 'zh-CN', label: t('langZhCN') },
-            { value: 'en-US', label: t('langEnUS') },
-          ]}
-        />
-      </div>
       <Card className="rp-auth-card">
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
           <div style={{ margin: '0 auto 14px', width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
