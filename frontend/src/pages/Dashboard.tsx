@@ -14,6 +14,7 @@ import TrafficChart from '../components/TrafficChart';
 import NodeMetricsChart from '../components/NodeMetricsChart';
 import { formatBps, formatBytes } from '../utils/format';
 import { PanelUpdateButton } from '../components/PanelUpdateButton';
+import TrafficHeatmap from '../components/TrafficHeatmap';
 import { useIsMobile, useTableScroll } from '../hooks/useIsMobile';
 
 const { Text } = Typography;
@@ -425,6 +426,7 @@ export default function Dashboard() {
 
       {/* v1.2.0: fleet-wide traffic trend, with per-rule drill-down. */}
       <TrafficChart rules={chartRules} />
+      <TrafficHeatmap />
 
       {/* v1.2.4: node CPU / memory / connections, directly below the traffic
           chart — the two answer "how much" and "was the box coping", which is

@@ -16,6 +16,7 @@ import LatencyControls from '../components/LatencyControls';
 import LatencyStrips, { type StripRow } from '../components/LatencyStrips';
 import LatencyTrendCard, { ChartBox, ChartBoxMessage } from '../components/LatencyTrendCard';
 import LevelDot from '../components/LevelDot';
+import LatencyHeatmap from '../components/LatencyHeatmap';
 import SeriesPicker from '../components/SeriesPicker';
 import { useSeriesPick } from '../hooks/useSeriesPick';
 import { useNowSecs } from '../hooks/useNowSecs';
@@ -978,6 +979,7 @@ export default function GroupLatency({
           }}
         />
       </Card>
+      <LatencyHeatmap nodes={matrixNodes} targets={visibleTargets} matrix={data?.matrix ?? []} />
       {nodes.length === 0 ? null : (
         <LatencyTrendCard
           title={

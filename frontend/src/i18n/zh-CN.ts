@@ -1120,6 +1120,19 @@ export const zhCN = {
   reorderRulesFailed: '保存规则顺序失败',
   dragToReorderRule: '拖动调整规则顺序',
   noRulesToSort: '暂无可排序的规则',
+
+  // 流量与延迟热力图
+  trafficHeatmapTitle: '流量热力图（近 7 天）',
+  trafficHeatmapHint: '每格代表本地时间某一天某一小时的真实上下行总流量，颜色越深表示流量越高。',
+  trafficHeatmapEmpty: '近 7 天暂无流量数据',
+  trafficHeatmapLoadFailed: '加载流量热力图失败',
+  trafficHeatmapLegend: '颜色越深流量越高',
+  latencyHeatmapTitle: '延迟热力图',
+  latencyHeatmapHint: '行是节点、列是探测目标；绿色表示低延迟，黄色到红色表示延迟升高或丢包较多，虚线表示不支持。',
+  latencyHeatmapLegend: '延迟色阶：绿色快 → 黄色中 → 红色慢/丢包',
+  latencyHeatmapUnsupported: '不支持该探测',
+  latencyHeatmapLoss: '丢包',
+  latencyHeatmapLost: '丢失',
 };
 
 export type Dict = typeof zhCN;
