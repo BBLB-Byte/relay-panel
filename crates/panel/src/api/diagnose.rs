@@ -538,12 +538,70 @@ pub async fn diagnose_rule(
         replied_count
     );
 
+    // v1.6.1: persist a compact diagnosis history (newest first, last 20 runs
+    // per rule) so the operator can look back at earlier probe outcomes.
+    {
+        let record = serde_json::json!({
+            "at": chrono::Utc::now().to_rfc3339(),
+            "request_id": request_id,
+            "nodes": &statuses,
+        });
+        let key = format!("diagnose:history:{rule_id}");
+        let mut list: Vec<serde_json::Value> = state
+            .db
+            .get(&key)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        list.insert(0, record);
+        list.truncate(20);
+        if let Ok(raw) = serde_json::to_string(&list) {
+            let _ = state.db.set(&key, &raw).await;
+        }
+    }
+
     Json(ApiResponse::success(DiagnoseResponse {
         request_id,
         rule_id,
         nodes: statuses,
         node_labels,
     }))
+}
+
+/// GET /api/v1/rules/{id}/diagnose/history — last 20 diagnosis runs for a rule.
+pub async fn diagnose_history(
+    user: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Json<ApiResponse<Vec<serde_json::Value>>> {
+    match state.db.find_rule_by_id(id, &user.resource_scope()).await {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return Json(ApiResponse {
+                code: 404,
+                message: "规则不存在".into(),
+                data: None,
+            })
+        }
+        Err(e) => {
+            return Json(ApiResponse {
+                code: 500,
+                message: format!("数据库错误：{e}"),
+                data: None,
+            })
+        }
+    }
+    let list: Vec<serde_json::Value> = state
+        .db
+        .get(&format!("diagnose:history:{id}"))
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    Json(ApiResponse::success(list))
 }
 
 /// POST /api/v1/node/diagnose_result — a node reports its probe results back.

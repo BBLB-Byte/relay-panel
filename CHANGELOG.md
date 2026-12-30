@@ -10,6 +10,51 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
+Released with node-v1.6.0. Config protocol unchanged (still v4).
+
+### Added
+
+- **Rule traffic alerts**: per-rule daily / monthly thresholds
+  (`GET /api/v1/admin/traffic-alerts/rules`, `PUT .../rules/{id}`); the alert
+  center compares today's / this month's per-rule usage and raises a
+  `traffic_limit` notification through the same noise-control policy.
+- **Traffic CSV export**: `GET /api/v1/admin/traffic/export?range=1d|7d|30d|90d`
+  streams hourly buckets (time, group, upload, download, billed) as UTF-8 CSV.
+- **Temporary rule pause with auto-resume**:
+  `POST/DELETE /api/v1/rules/{id}/temporary-pause` — pauses the rule for
+  1..43200 minutes; the alert-center tick resumes it when the deadline passes.
+- **Batch node control**: `POST /api/v1/admin/nodes/batch-control` sends
+  `node_control` (`pause` / `resume` / `restart`) over the node WS channel and
+  reports per-node delivery; the node status page gained 「全部暂停 / 全部恢复 /
+  全部重启」 with a failed-node retry dialog. Node side: admin pause (closes
+  listeners, reversible), resume and restart-all (cancel live connections and
+  rebuild every listener).
+- **Diagnosis history**: each rule diagnosis run is stored (last 20 per rule)
+  and served by `GET /api/v1/rules/{id}/diagnose/history`.
+- **Audit enhancements**: the authenticated user's client IP is stamped into
+  every new audit detail (`[来源 IP x] …`); `GET /api/v1/admin/audit-log` accepts
+  `target_type`, `from` and `to` filters in addition to `action`.
+- **Topology: 配置拓扑 / 实时拓扑 toggle** — the realtime view only shows online
+  nodes, unpaused rules with active connections and the groups they reference
+  (monitor groups never appear there).
+
+### Changed
+
+- **Traffic control reads cumulative node counters**: the used figure of each
+  node now comes from the node status `boot_upload_bytes` / `boot_download_bytes`
+  (+ the admin correction) folded through the policy's count mode, instead of
+  the node-reported quota usage; the period picker was removed (the period is
+  fixed and rolls automatically).
+- **Cumulative traffic correction**: `PUT /api/v1/admin/nodes/{group_id}/traffic-offset/{node_id}`
+  sets the corrected cumulative upload/download totals (stored as an offset), so
+  a reinstalled / rebooted node that restarted its NIC counters at 0 keeps
+  counting from where it was; node status returns the corrected totals plus
+  `upload_offset_bytes` / `download_offset_bytes`; the node detail drawer has a
+  「校正累计流量」 dialog.
+
+
 ## [1.6.0] - 2026-12-31
 
 Panel only: nodes stay on node-v1.5.1. Config protocol and database unchanged.

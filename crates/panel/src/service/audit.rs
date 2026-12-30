@@ -11,6 +11,29 @@
 use crate::api::AppState;
 use crate::db::repo::NewAuditEntry;
 
+/// v1.6.1: last client IP seen per authenticated user id, captured by the auth
+/// extractor on every request. `audit::record` reads it to stamp the source IP
+/// into `detail` (the audit table has no dedicated column). Single-admin panel,
+/// so a tiny process-global map is enough.
+static CLIENT_IPS: once_cell::sync::Lazy<std::sync::Mutex<std::collections::HashMap<i64, String>>> =
+    once_cell::sync::Lazy::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+/// Called by the auth extractor after a request is authenticated.
+pub fn remember_client_ip(user_id: i64, ip: Option<std::net::IpAddr>) {
+    if let Some(ip) = ip {
+        if let Ok(mut map) = CLIENT_IPS.lock() {
+            map.insert(user_id, ip.to_string());
+        }
+    }
+}
+
+fn last_client_ip(user_id: i64) -> Option<String> {
+    CLIENT_IPS
+        .lock()
+        .ok()
+        .and_then(|m| m.get(&user_id).cloned())
+}
+
 /// UTC 'YYYY-MM-DD HH:MM:SS' — the format every other timestamp column uses,
 /// and the one whose lexicographic order is chronological (retention compares
 /// it as TEXT).
@@ -87,6 +110,11 @@ pub async fn record(
         None => "system".to_string(),
     };
 
+    // v1.6.1: stamp the request's source IP into the detail text.
+    let detail = match actor_id.and_then(last_client_ip) {
+        Some(ip) => format!("[来源 IP {ip}] {detail}"),
+        None => detail.to_string(),
+    };
     let entry = NewAuditEntry {
         ts: now_utc(),
         actor_id,
@@ -94,7 +122,7 @@ pub async fn record(
         action: action.to_string(),
         target_type: target_type.to_string(),
         target_id: target_id.to_string(),
-        detail: detail.to_string(),
+        detail,
     };
     if let Err(e) = state.db.record_audit(&entry).await {
         tracing::error!(

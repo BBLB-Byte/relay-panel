@@ -165,6 +165,9 @@ pub struct ForwarderManager {
     /// v1.5.0: node-level traffic quota — while paused, every listener stays
     /// closed and `apply_config` only remembers the latest config.
     quota_paused: bool,
+    /// v1.6.1: admin-requested pause (panel batch control). Independent of the
+    /// traffic-quota pause: either one keeps the listeners closed.
+    admin_paused: bool,
     /// v1.5.0: while over the cap with action=throttle, these caps (bytes/sec)
     /// are applied on top of each listener's own limits (min of the two).
     quota_throttle: Option<(Option<u64>, Option<u64>)>,
@@ -189,6 +192,7 @@ impl ForwarderManager {
             source_ipv4: None,
             shutting_down: false,
             quota_paused: false,
+            admin_paused: false,
             quota_throttle: None,
             latency: None,
         }
@@ -261,6 +265,56 @@ impl ForwarderManager {
             self.apply_config(&cfg).await;
             tracing::info!("traffic quota: enforcement updated; listeners reconciled");
         }
+    }
+
+    /// v1.6.1: admin pause / resume from the panel's batch node control.
+    pub async fn set_admin_paused(&mut self, paused: bool) {
+        if self.admin_paused == paused {
+            return;
+        }
+        self.admin_paused = paused;
+        if self.shutting_down {
+            return;
+        }
+        if paused {
+            let closed = self.listeners.len();
+            for (_, m) in self.listeners.drain() {
+                let handle = m.handle;
+                handle.abort();
+                let _ = (&mut { handle }).await;
+            }
+            tracing::warn!(
+                "admin control: paused this node — closed {} listener(s)",
+                closed
+            );
+            return;
+        }
+        if let Some(cfg) = self.last_config.clone() {
+            self.apply_config(&cfg).await;
+            tracing::info!("admin control: resumed this node; listeners reconciled");
+        }
+    }
+
+    /// v1.6.1: restart every rule on this node — cancel all live connections and
+    /// rebuild all listeners from the cached config. Returns the listener count.
+    pub async fn restart_all(&mut self) -> usize {
+        for rt in self.rule_runtime.values() {
+            rt.cancel_all();
+        }
+        let count = self.listeners.len();
+        for (_, m) in self.listeners.drain() {
+            let handle = m.handle;
+            handle.abort();
+            let _ = (&mut { handle }).await;
+        }
+        if let Some(cfg) = self.last_config.clone() {
+            self.apply_config(&cfg).await;
+        }
+        tracing::info!(
+            "admin control: restarted all rules — rebuilt {} listener(s)",
+            count
+        );
+        count
     }
 
     /// v1.5.0: clone `config` with the active quota throttle overlaid on every
@@ -363,8 +417,8 @@ impl ForwarderManager {
         if let Some(monitor) = &self.latency {
             monitor.set_plan(config.latency.clone());
         }
-        if self.quota_paused {
-            tracing::debug!("apply_config: traffic quota pause active; listeners stay closed");
+        if self.quota_paused || self.admin_paused {
+            tracing::debug!("apply_config: node or quota pause active; listeners stay closed");
             return;
         }
         // v1.5.0: an active throttle overlays its caps on every rule's limits.

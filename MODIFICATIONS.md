@@ -2,6 +2,19 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-31：流量控制累计读数 / 校正、规则阈值与批量运维等（面板 v1.7.0 / 节点 node-v1.6.0）
+
+- 流量控制「已用流量」改为直接读取节点状态的累计上传/累计下载（`boot_upload_bytes` / `boot_download_bytes`，叠加管理员校正偏移），按计量口径（上下行合计 / 仅下行 / 仅上行）折算；去掉统计周期的手动选择，固定自动滚动刷新（前端表单移除周期下拉并注明）。
+- 节点累计流量校正：`PUT /api/v1/admin/nodes/{group_id}/traffic-offset/{node_id}`，节点详情抽屉「校正累计流量」弹窗（管理员）填写校正后的累计上传/下载（GB），后端保存差值偏移；`get_node_status` 返回叠加偏移后的累计值与 `upload_offset_bytes` / `download_offset_bytes`；服务器重装/重启计数归零后可再次校正。
+- 规则级流量阈值：`GET /api/v1/admin/traffic-alerts/rules`、`PUT .../rules/{id}`（日/月阈值）；告警中心每 30 秒用 `query_rule_traffic_totals` 比较当日/当月用量并按统一降噪策略发通知（事件 `traffic_limit`）。
+- 流量 CSV 导出：`GET /api/v1/admin/traffic/export?range=1d|7d|30d|90d`（按小时桶，UTF-8 BOM，列：时间、分组、上传、下载、计费）。
+- 规则临时暂停：`POST /api/v1/rules/{id}/temporary-pause`（1..43200 分钟）、`DELETE` 取消并恢复；告警中心 tick 扫描 `rule_pause:until:*` 到期自动恢复规则、下发 config_changed 并写审计。
+- 节点批量运维：`POST /api/v1/admin/nodes/batch-control`（action = pause / resume / restart，targets 列表），通过 WS `node_control` 下发并返回逐节点投递结果；节点端 `ForwarderManager` 新增 `set_admin_paused` / `restart_all`，ws_client 处理 `node_control`；节点状态页新增「全部暂停 / 全部恢复 / 全部重启」按钮与失败节点重试弹窗（`BatchNodeControl.tsx`）。
+- 规则诊断历史：每次诊断结果追加到 `diagnose:history:{rule_id}`（保留最近 20 次），新增 `GET /api/v1/rules/{id}/diagnose/history`。
+- 审计增强：鉴权中间件记录已登录用户的来源 IP，`audit::record` 在 detail 前写入 `[来源 IP x]`；`GET /api/v1/admin/audit-log` 新增 `target_type` / `from` / `to` 过滤。
+- 节点拓扑新增「配置拓扑 / 实时拓扑」切换：实时拓扑只显示在线节点、有活跃连接的未暂停规则及其引用分组（监控分组不出现）。
+- 版本更新：面板 `1.7.0`、节点 `1.6.0`（`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`crates/node/Cargo.toml`、`scripts/relay-node-install.sh`、`docker-compose.release.yaml`、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`）。
+
 ## 2026-12-31：统一告警中心与告警策略（面板 v1.6.0）
 
 - 新增 `service::alert_center`（每 30 秒扫描一次，面板启动时与 node_watch / daily_traffic 一起启动），把此前不会走通知的事件接入 Telegram：健康检查连续失败达到阈值、节点级流量控制超限、节点资源阈值（CPU / 内存 / 连接数，可开关）。

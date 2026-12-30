@@ -366,3 +366,128 @@ pub async fn delete_rule(
         }
     }
 }
+
+// === v1.6.1: temporary pause (auto-resume) ===
+
+#[derive(Debug, serde::Deserialize)]
+pub struct TemporaryPauseRequest {
+    /// How many minutes the rule stays paused (1..=43200 = 30 days).
+    pub minutes: i64,
+}
+
+/// POST /api/v1/rules/{id}/temporary-pause
+///
+/// Pauses the rule and stores an expiry; the alert-center tick resumes it
+/// automatically once the deadline passes.
+pub async fn temporary_pause_rule(
+    _admin: crate::api::middleware::AdminOnly,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<TemporaryPauseRequest>,
+) -> Json<ApiResponse<serde_json::Value>> {
+    if !(1..=43_200).contains(&req.minutes) {
+        return Json(err(400, "临时暂停时长必须在 1 到 43200 分钟之间"));
+    }
+    let rule = match state
+        .db
+        .find_rule_by_id(id, &crate::db::repo::ResourceScope::All)
+        .await
+    {
+        Ok(Some(r)) => r,
+        Ok(None) => return Json(err(404, "规则不存在")),
+        Err(e) => return Json(err(500, format!("数据库错误：{e}"))),
+    };
+    let until = chrono::Utc::now() + chrono::Duration::minutes(req.minutes);
+    let update = crate::db::repo::RuleUpdate {
+        paused: Some(true),
+        ..crate::db::repo::RuleUpdate::default()
+    };
+    if let Err(e) = state
+        .db
+        .update_rule_full(id, &crate::db::repo::ResourceScope::All, &update)
+        .await
+    {
+        return Json(err(500, format!("暂停规则失败：{e}")));
+    }
+    if let Err(e) = state
+        .db
+        .set(
+            &crate::service::rule_ops::pause_until_key(id),
+            &until.to_rfc3339(),
+        )
+        .await
+    {
+        return Json(err(500, format!("保存暂停到期时间失败：{e}")));
+    }
+    state
+        .node_connections
+        .send_group(rule.device_group_in, r#"{"type":"config_changed"}"#)
+        .await;
+    crate::service::audit::record(
+        &state,
+        Some(_admin.user_id),
+        "temporary_pause_rule",
+        "rule",
+        id,
+        &format!(
+            "临时暂停规则 {} 分钟（至 {}）",
+            req.minutes,
+            until.to_rfc3339()
+        ),
+    )
+    .await;
+    Json(ApiResponse::success(serde_json::json!({
+        "until": until.to_rfc3339(),
+        "minutes": req.minutes,
+    })))
+}
+
+/// DELETE /api/v1/rules/{id}/temporary-pause
+///
+/// Cancels the pending auto-resume and resumes the rule now (if it is paused).
+pub async fn cancel_temporary_pause(
+    _admin: crate::api::middleware::AdminOnly,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Json<ApiResponse<()>> {
+    let _ = state
+        .db
+        .delete(&crate::service::rule_ops::pause_until_key(id))
+        .await;
+    let rule = match state
+        .db
+        .find_rule_by_id(id, &crate::db::repo::ResourceScope::All)
+        .await
+    {
+        Ok(Some(r)) => r,
+        Ok(None) => return Json(err(404, "规则不存在")),
+        Err(e) => return Json(err(500, format!("数据库错误：{e}"))),
+    };
+    if rule.paused {
+        let update = crate::db::repo::RuleUpdate {
+            paused: Some(false),
+            ..crate::db::repo::RuleUpdate::default()
+        };
+        if let Err(e) = state
+            .db
+            .update_rule_full(id, &crate::db::repo::ResourceScope::All, &update)
+            .await
+        {
+            return Json(err(500, format!("恢复规则失败：{e}")));
+        }
+        state
+            .node_connections
+            .send_group(rule.device_group_in, r#"{"type":"config_changed"}"#)
+            .await;
+    }
+    crate::service::audit::record(
+        &state,
+        Some(_admin.user_id),
+        "cancel_temporary_pause",
+        "rule",
+        id,
+        "取消临时暂停并恢复规则",
+    )
+    .await;
+    Json(ApiResponse::success(()))
+}

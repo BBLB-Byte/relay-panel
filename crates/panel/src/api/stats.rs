@@ -417,6 +417,29 @@ pub async fn get_node_status(
 
         status["online"] = serde_json::json!(status_is_online(value, now));
 
+        // v1.6.1: apply the admin's cumulative-traffic correction offset so the
+        // node status page shows the corrected lifetime totals, and expose the
+        // raw offsets so the correction dialog can prefill them.
+        let offset_node_id = node_id_from_key.unwrap_or("").to_string();
+        let offset = crate::service::traffic_control::load_offset(
+            state.db.as_ref(),
+            group_id,
+            &offset_node_id,
+        )
+        .await;
+        for (field, off) in [
+            ("boot_upload_bytes", offset.upload_offset_bytes),
+            ("boot_download_bytes", offset.download_offset_bytes),
+        ] {
+            if let Some(raw_value) = status.get(field).and_then(|v| v.as_u64()) {
+                status[field] = serde_json::json!(
+                    crate::service::traffic_control::corrected_counter(raw_value, off)
+                );
+            }
+        }
+        status["upload_offset_bytes"] = serde_json::json!(offset.upload_offset_bytes);
+        status["download_offset_bytes"] = serde_json::json!(offset.download_offset_bytes);
+
         if let Some(label) = key
             .strip_prefix("node_status:")
             .and_then(|node_key| labels.get(node_key))
@@ -440,6 +463,91 @@ pub async fn get_node_status(
     }
 
     Json(ApiResponse::success(statuses))
+}
+
+/// v1.6.1: 校正某台节点的累计上传 / 累计下载（服务器重装后从 0 重新计数时，
+/// 管理员输入「校正后的累计总量」，面板把差值存为偏移量叠加到节点状态上）。
+#[derive(Debug, serde::Deserialize)]
+pub struct SetTrafficOffsetRequest {
+    /// 校正后的累计上传总量（字节）。
+    pub upload_total_bytes: u64,
+    /// 校正后的累计下载总量（字节）。
+    pub download_total_bytes: u64,
+}
+
+/// PUT /api/v1/admin/nodes/{group_id}/traffic-offset/{node_id}
+pub async fn set_node_traffic_offset(
+    admin: AdminOnly,
+    State(state): State<AppState>,
+    axum::extract::Path((group_id, node_id)): axum::extract::Path<(i64, String)>,
+    Json(req): Json<SetTrafficOffsetRequest>,
+) -> Json<ApiResponse<serde_json::Value>> {
+    let node_id = node_id.trim().to_string();
+    if node_id.is_empty() {
+        return Json(ApiResponse {
+            code: 400,
+            message: "node_id 不能为空".into(),
+            data: None,
+        });
+    }
+    let status_key = format!("node_status:{}:{}", group_id, node_id);
+    let raw = match state.db.get(&status_key).await {
+        Ok(Some(v)) => v,
+        Ok(None) => {
+            return Json(ApiResponse {
+                code: 404,
+                message: "节点尚未上报状态，无法校正累计流量".into(),
+                data: None,
+            })
+        }
+        Err(e) => {
+            return Json(ApiResponse {
+                code: 500,
+                message: format!("读取节点状态失败：{e}"),
+                data: None,
+            })
+        }
+    };
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
+    let raw_up = v
+        .get("boot_upload_bytes")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as i64;
+    let raw_down = v
+        .get("boot_download_bytes")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(0) as i64;
+    let cap = |v: u64| -> i64 { v.min(i64::MAX as u64) as i64 };
+    let offset = crate::service::traffic_control::TrafficOffset {
+        upload_offset_bytes: cap(req.upload_total_bytes) - raw_up,
+        download_offset_bytes: cap(req.download_total_bytes) - raw_down,
+    };
+    if let Err(e) =
+        crate::service::traffic_control::save_offset(state.db.as_ref(), group_id, &node_id, &offset)
+            .await
+    {
+        return Json(ApiResponse {
+            code: 500,
+            message: format!("保存流量校正失败：{e}"),
+            data: None,
+        });
+    }
+    crate::service::audit::record(
+        &state,
+        Some(admin.user_id),
+        "set_node_traffic_offset",
+        "node",
+        format!("{group_id}:{node_id}"),
+        &format!(
+            "校正累计流量：上传 {} 字节 / 下载 {} 字节（原始计数 上行 {} / 下行 {}）",
+            req.upload_total_bytes, req.download_total_bytes, raw_up, raw_down
+        ),
+    )
+    .await;
+    Json(ApiResponse::success(serde_json::json!({
+        "upload_offset_bytes": offset.upload_offset_bytes,
+        "download_offset_bytes": offset.download_offset_bytes,
+    })))
 }
 
 /// Manually remove a node's status record from kvs.

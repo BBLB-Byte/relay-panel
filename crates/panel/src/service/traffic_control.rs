@@ -73,12 +73,69 @@ fn new_nonce() -> String {
 }
 
 /// Usage a node reported in its latest status report.
+///
+/// v1.6.1: `upload_bytes` / `download_bytes` are the node's CUMULATIVE traffic
+/// (node status `boot_upload_bytes` / `boot_download_bytes` plus the admin's
+/// correction offset); `used_bytes` is those totals folded through the policy's
+/// count mode (both = upload+download, download, upload).
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct NodeQuotaUsage {
     pub used_bytes: u64,
+    pub upload_bytes: u64,
+    pub download_bytes: u64,
     pub period_key: String,
     pub limit_bytes: i64,
     pub over_limit: bool,
+}
+
+/// v1.6.1: admin correction for a node's cumulative traffic counters.
+///
+/// The node reports NIC counters since boot, which restart from 0 after a
+/// reboot / reinstall. The offset is added on top so the cumulative totals
+/// keep counting from where they were; it can be negative when the admin
+/// lowers the figure.
+pub const OFFSET_PREFIX: &str = "traffic_control:offset:";
+
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TrafficOffset {
+    pub upload_offset_bytes: i64,
+    pub download_offset_bytes: i64,
+}
+
+pub fn offset_key(group_id: i64, node_id: &str) -> String {
+    format!("{OFFSET_PREFIX}{group_id}:{node_id}")
+}
+
+pub async fn load_offset<R: KvsRepository + ?Sized>(
+    db: &R,
+    group_id: i64,
+    node_id: &str,
+) -> TrafficOffset {
+    db.get(&offset_key(group_id, node_id))
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<TrafficOffset>(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub async fn save_offset<R: KvsRepository + ?Sized>(
+    db: &R,
+    group_id: i64,
+    node_id: &str,
+    offset: &TrafficOffset,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(offset).map_err(|e| e.to_string())?;
+    db.set(&offset_key(group_id, node_id), &raw)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Apply the correction to a raw counter, clamping at 0.
+pub fn corrected_counter(raw: u64, offset: i64) -> u64 {
+    let v = raw as i128 + offset as i128;
+    v.max(0).min(u64::MAX as i128) as u64
 }
 
 /// One node row for the admin traffic-control page.
@@ -115,24 +172,44 @@ pub async fn list_nodes(db: &dyn Repository) -> Result<Vec<NodeTrafficView>, Str
         let status: serde_json::Value =
             serde_json::from_str(&raw).unwrap_or(serde_json::Value::Null);
         let policy = load_policy(db, group_id, &node_id).await;
-        let usage = NodeQuotaUsage {
-            used_bytes: status
-                .get("quota_used_bytes")
+        let offset = load_offset(db, group_id, &node_id).await;
+        // v1.6.1: the "used" figures come straight from the node status
+        // cumulative upload / download counters (boot_* + correction), folded
+        // through the policy's count mode.
+        let upload_bytes = corrected_counter(
+            status
+                .get("boot_upload_bytes")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0),
+            offset.upload_offset_bytes,
+        );
+        let download_bytes = corrected_counter(
+            status
+                .get("boot_download_bytes")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0),
+            offset.download_offset_bytes,
+        );
+        let used_bytes = policy.billable(upload_bytes, download_bytes);
+        let limit_bytes = if policy.enabled {
+            policy.limit_bytes
+        } else {
+            0
+        };
+        let over_limit = policy.enabled
+            && limit_bytes > 0
+            && used_bytes >= u64::try_from(limit_bytes).unwrap_or(u64::MAX);
+        let usage = NodeQuotaUsage {
+            used_bytes,
+            upload_bytes,
+            download_bytes,
             period_key: status
                 .get("quota_period_key")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string(),
-            limit_bytes: status
-                .get("quota_limit_bytes")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0),
-            over_limit: status
-                .get("quota_over_limit")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false),
+            limit_bytes,
+            over_limit,
         };
         let group_name = db
             .find_name_by_id(group_id, &ResourceScope::All)

@@ -33,6 +33,15 @@ pub struct AuditQuery {
     pub limit: Option<i64>,
     #[serde(default)]
     pub offset: Option<i64>,
+    /// v1.6.1: exact target type filter (`rule`, `node`, `group`, `settings`, `panel`, …).
+    #[serde(default)]
+    pub target_type: Option<String>,
+    /// v1.6.1: `YYYY-MM-DD HH:MM:SS` (UTC) inclusive lower bound.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// v1.6.1: `YYYY-MM-DD HH:MM:SS` (UTC) inclusive upper bound.
+    #[serde(default)]
+    pub to: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,6 +66,53 @@ pub async fn get_audit_log(
     // Treat an empty string like an absent filter — the frontend's "all" option
     // clears the select to "", and `action=""` would otherwise match nothing.
     let action = q.action.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let target_type = q
+        .target_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let from = q
+        .from
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let to =
+        q.to.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+
+    // v1.6.1: target-type / time-range filters are applied in memory over the
+    // newest MAX_LIMIT rows (the repo query only filters by action). Fine for a
+    // private single-admin panel whose audit volume is small.
+    if target_type.is_some() || from.is_some() || to.is_some() {
+        let rows = match state.db.query_audit_log(action, MAX_LIMIT, 0).await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::error!("get_audit_log: filtered query failed: {}", e);
+                return Json(ApiResponse {
+                    code: 500,
+                    message: "数据库错误".into(),
+                    data: None,
+                });
+            }
+        };
+        let filtered: Vec<_> = rows
+            .into_iter()
+            .filter(|r| target_type.as_deref().is_none_or(|t| r.target_type == t))
+            .filter(|r| from.as_deref().is_none_or(|f| r.ts.as_str() >= f))
+            .filter(|r| to.as_deref().is_none_or(|t| r.ts.as_str() <= t))
+            .collect();
+        let total = filtered.len() as i64;
+        let items = filtered
+            .into_iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .collect();
+        return Json(ApiResponse::success(AuditResponse { items, total }));
+    }
 
     let total = match state.db.count_audit_log(action).await {
         Ok(t) => t,

@@ -89,7 +89,8 @@ export default function TrafficControl() {
       setSaving(true);
       const policy: NodeTrafficPolicy = {
         enabled: values.enabled,
-        period: values.period,
+        // v1.6.1: period is fixed (auto monthly roll-over), no manual setting.
+        period: 'monthly',
         count_mode: values.count_mode,
         limit_bytes: Math.max(0, Math.round((values.limit_gb ?? 0) * GB)),
         action: values.action,
@@ -176,6 +177,11 @@ export default function TrafficControl() {
         const limit = n.policy.enabled ? n.policy.limit_bytes : 0;
         return (
           <Space direction="vertical" size={2} style={{ minWidth: 180 }}>
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              {t('trafficCumulative')
+                .replace('{up}', formatBytes(n.usage.upload_bytes))
+                .replace('{down}', formatBytes(n.usage.download_bytes))}
+            </Text>
             <Text>
               {limit > 0
                 ? t('trafficUsedOf').replace('{used}', formatBytes(n.usage.used_bytes)).replace('{limit}', formatBytes(limit))
@@ -243,14 +249,7 @@ export default function TrafficControl() {
           <Form.Item name="enabled" label={t('trafficEnable')} valuePropName="checked">
             <Switch />
           </Form.Item>
-          <Form.Item name="period" label={t('trafficPeriod')}>
-            <Select
-              options={[
-                { value: 'daily', label: t('trafficPeriodDaily') },
-                { value: 'monthly', label: t('trafficPeriodMonthly') },
-              ]}
-            />
-          </Form.Item>
+          <div style={{ marginBottom: 12, color: 'var(--rp-text-tertiary)', fontSize: 12 }}>{t('trafficPeriodAuto')}</div>
           <Form.Item name="count_mode" label={t('trafficCountMode')}>
             <Select
               options={[

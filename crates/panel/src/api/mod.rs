@@ -138,6 +138,24 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/admin/traffic-control/{group_id}/{node_id}/reset",
             axum::routing::post(traffic_control::reset_traffic_control),
+        )
+        // v1.6.1: rule traffic thresholds + hour-bucketed traffic CSV export.
+        // v1.6.1: batch node control (pause / resume / restart via WS).
+        .route(
+            "/admin/nodes/batch-control",
+            axum::routing::post(traffic_control::batch_node_control),
+        )
+        .route(
+            "/admin/traffic-alerts/rules",
+            axum::routing::get(traffic_control::list_rule_traffic_alerts),
+        )
+        .route(
+            "/admin/traffic-alerts/rules/{id}",
+            axum::routing::put(traffic_control::set_rule_traffic_alert),
+        )
+        .route(
+            "/admin/traffic/export",
+            axum::routing::get(traffic_control::export_traffic_csv),
         ) // v0.4.10: rules are now owner-scoped and usable by any authenticated
         // user (the handler folds the caller's ResourceScope into every query).
         // Moved out of /admin/* — the path no longer implies an admin guard.
@@ -157,6 +175,10 @@ pub fn routes() -> Router<AppState> {
             "/rules/{id}/diagnose",
             axum::routing::post(diagnose::diagnose_rule),
         )
+        .route(
+            "/rules/{id}/diagnose/history",
+            axum::routing::get(diagnose::diagnose_history),
+        )
         // v1.2.0: drop a rule's live connections and rebuild its listeners.
         // Owner-scoped like diagnose — a user may restart only their own rules.
         // Batch restart is the frontend calling this per rule (same shape as
@@ -164,6 +186,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/rules/{id}/restart",
             axum::routing::post(restart::restart_rule),
+        )
+        // v1.6.1: temporary pause with automatic resume (alert-center sweep).
+        .route(
+            "/rules/{id}/temporary-pause",
+            axum::routing::post(admin::temporary_pause_rule).delete(admin::cancel_temporary_pause),
         )
         // v1.2.15: zero one rule's own traffic counter (not the owner's quota).
         // Owner-scoped; batch reset is the frontend calling this per rule.
@@ -328,6 +355,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/nodes/{group_id}/label/{node_id}",
             axum::routing::put(stats::set_node_label),
+        )
+        // v1.6.1: correct a node's cumulative upload/download (after a reinstall).
+        .route(
+            "/nodes/{group_id}/traffic-offset/{node_id}",
+            axum::routing::put(stats::set_node_traffic_offset),
         )
         // Switch one machine's latency monitor on or off (the panel's side only).
         .route(

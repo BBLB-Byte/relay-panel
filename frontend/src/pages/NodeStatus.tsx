@@ -34,6 +34,7 @@ import {
 import { rateSummary } from '../components/nodes/shared';
 import { upgradableNodes } from '../components/nodes/upgrade';
 import { UpgradeAllButton } from '../components/nodes/UpgradeAllButton';
+import { BatchNodeControl } from '../components/nodes/BatchNodeControl';
 import { UpgradeSlot } from '../components/nodes/UpgradeSlot';
 import { formatBps, formatBytes } from '../utils/format';
 
@@ -420,6 +421,9 @@ export default function NodeStatus() {
               </span>
             );
           })()}
+          {isAdmin && rows && rows.length > 0 && (
+            <BatchNodeControl nodes={rows.filter((r) => r.online && r.node_id)} t={t} onDone={refresh} />
+          )}
           {upgradableAll.length > 0 && (
             <UpgradeSlot rowRef={pageHeaderRef} tablesRef={groupsRef}>
               <UpgradeAllButton

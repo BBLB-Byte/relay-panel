@@ -385,6 +385,44 @@ async fn connect_and_run_tracked(
                                     tracing::warn!("websocket: config fetch failed transiently; keeping cached config");
                                 }
                             }
+                        } else if let Some(cm) =
+                            serde_json::from_str::<NodeControlMessage>(&text)
+                                .ok()
+                                .filter(|cm| cm.msg_type == "node_control")
+                        {
+                            // v1.6.1: admin batch node control (pause / resume / restart).
+                            if cm
+                                .node_id
+                                .as_deref()
+                                .is_some_and(|n| !n.is_empty() && n != node_id)
+                            {
+                                tracing::warn!(
+                                    "websocket: ignoring node_control for {} (I am {})",
+                                    cm.node_id.as_deref().unwrap_or(""),
+                                    node_id
+                                );
+                            } else {
+                                let mut mgr = manager.lock().await;
+                                match cm.action.as_str() {
+                                    "pause" => {
+                                        mgr.set_admin_paused(true).await;
+                                        tracing::info!("websocket: node paused by panel");
+                                    }
+                                    "resume" => {
+                                        mgr.set_admin_paused(false).await;
+                                        tracing::info!("websocket: node resumed by panel");
+                                    }
+                                    "restart" => {
+                                        let n = mgr.restart_all().await;
+                                        tracing::info!(
+                                            "websocket: node restart by panel; rebuilt {n} listener(s)"
+                                        );
+                                    }
+                                    other => {
+                                        tracing::warn!("websocket: unknown node_control action {other}")
+                                    }
+                                }
+                            }
                         } else if let Some(rm) =
                             serde_json::from_str::<relay_shared::protocol::RestartRuleMessage>(&text)
                                 .ok()
@@ -741,4 +779,15 @@ mod tests {
         assert_eq!(truncate_for_log(&exact, 30), exact);
         assert_eq!(truncate_for_log(&exact, 9), "中".repeat(3));
     }
+}
+
+/// v1.6.1: panel → node batch control message (`node_control`).
+#[derive(Debug, serde::Deserialize)]
+struct NodeControlMessage {
+    #[serde(rename = "type")]
+    msg_type: String,
+    #[serde(default)]
+    action: String,
+    #[serde(default)]
+    node_id: Option<String>,
 }

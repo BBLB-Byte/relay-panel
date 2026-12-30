@@ -195,6 +195,10 @@ async fn evaluate(
 
 /// One scheduler pass. `now` is injected so tests can drive it deterministically.
 pub async fn tick(state: &AppState, now: DateTime<Utc>, map: &mut HashMap<String, AlertState>) {
+    // v1.6.1: temporary rule pauses expire on their own, regardless of whether
+    // notifications are enabled.
+    crate::service::rule_ops::sweep_expired_pauses(state, now).await;
+
     let raw = state.db.get(notify::NOTIFY_CONFIG_KEY).await.ok().flatten();
     let cfg = NotifyConfig::from_json(raw.as_deref());
     if !cfg.any_channel_enabled() {
@@ -371,6 +375,106 @@ pub async fn tick(state: &AppState, now: DateTime<Utc>, map: &mut HashMap<String
                         .await;
                     }
                 }
+            }
+        }
+    }
+
+    // ── 3) per-rule daily / monthly traffic thresholds (v1.6.1) ──
+    if cfg.notify_traffic_limit {
+        evaluate_rule_thresholds(state, &cfg, map, now).await;
+    }
+}
+
+/// Compare each rule's traffic today / this month against the admin's
+/// thresholds and raise / recover alerts through the same noise-control path.
+async fn evaluate_rule_thresholds(
+    state: &AppState,
+    cfg: &NotifyConfig,
+    map: &mut HashMap<String, AlertState>,
+    now: DateTime<Utc>,
+) {
+    use crate::db::repo::ResourceScope;
+    use crate::service::rule_ops;
+
+    let Ok(rules) = state.db.list_rules(&ResourceScope::All).await else {
+        return;
+    };
+    if rules.is_empty() {
+        return;
+    }
+    let (day_from, day_to) = rule_ops::utc_day_window(now);
+    let (month_from, month_to) = rule_ops::utc_month_window(now);
+    let day_rows = state
+        .db
+        .query_rule_traffic_totals(&day_from, &day_to)
+        .await
+        .unwrap_or_default();
+    let month_rows = state
+        .db
+        .query_rule_traffic_totals(&month_from, &month_to)
+        .await
+        .unwrap_or_default();
+    let day: HashMap<i64, i64> = day_rows
+        .iter()
+        .map(|r| (r.rule_id, r.real_upload.saturating_add(r.real_download)))
+        .collect();
+    let month: HashMap<i64, i64> = month_rows
+        .iter()
+        .map(|r| (r.rule_id, r.real_upload.saturating_add(r.real_download)))
+        .collect();
+    let day_key = now.format("%Y-%m-%d").to_string();
+    let month_key = now.format("%Y-%m").to_string();
+
+    for rule in &rules {
+        let th = rule_ops::load_threshold(state.db.as_ref(), rule.id).await;
+        if th.daily_bytes > 0 {
+            let used = *day.get(&rule.id).unwrap_or(&0);
+            let k = format!("rule_day:{}:{}", rule.id, day_key);
+            let alerting = used >= th.daily_bytes;
+            if alerting || map.contains_key(&k) {
+                evaluate(
+                    state,
+                    cfg,
+                    map,
+                    now,
+                    k,
+                    alerting,
+                    AlertLevel::Warning,
+                    None,
+                    &format!("规则日流量超限：{}", rule.name),
+                    format!(
+                        "今日已用 {} / 日阈值 {}",
+                        human_bytes(used.max(0) as u64),
+                        human_bytes(th.daily_bytes as u64)
+                    ),
+                    "traffic_limit",
+                )
+                .await;
+            }
+        }
+        if th.monthly_bytes > 0 {
+            let used = *month.get(&rule.id).unwrap_or(&0);
+            let k = format!("rule_month:{}:{}", rule.id, month_key);
+            let alerting = used >= th.monthly_bytes;
+            if alerting || map.contains_key(&k) {
+                evaluate(
+                    state,
+                    cfg,
+                    map,
+                    now,
+                    k,
+                    alerting,
+                    AlertLevel::Warning,
+                    None,
+                    &format!("规则月流量超限：{}", rule.name),
+                    format!(
+                        "本月已用 {} / 月阈值 {}",
+                        human_bytes(used.max(0) as u64),
+                        human_bytes(th.monthly_bytes as u64)
+                    ),
+                    "traffic_limit",
+                )
+                .await;
             }
         }
     }

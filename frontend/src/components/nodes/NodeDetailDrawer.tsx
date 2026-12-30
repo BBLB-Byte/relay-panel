@@ -1,6 +1,7 @@
  
-import { Drawer, Descriptions, Tag, Button, Popconfirm, message, Typography } from 'antd';
+import { Drawer, Descriptions, Tag, Button, Popconfirm, message, Typography, Modal, InputNumber, Space } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
+import { useState } from 'react';
 import { formatPercent, formatBytes, formatBps, formatUptime } from '../../utils/format';
 import { useI18n } from '../../i18n/context';
 import { CountryFlag } from './CountryFlag';
@@ -27,6 +28,12 @@ interface Props {
 export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, onDeleted, onChanged }: Props) {
   const { t } = useI18n();
   const labels = { d: t('uptimeDay'), h: t('uptimeHour'), m: t('uptimeMinute'), s: t('uptimeSecond') };
+  // v1.6.1: cumulative traffic correction dialog (admin only).
+  const GB = 1024 ** 3;
+  const [offsetOpen, setOffsetOpen] = useState(false);
+  const [offsetSaving, setOffsetSaving] = useState(false);
+  const [totalUpGb, setTotalUpGb] = useState<number>(0);
+  const [totalDownGb, setTotalDownGb] = useState<number>(0);
 
   /** v1.5.1: save the node's display name (the admin-given label). The random
    *  node_id stays the immutable internal key — renaming it would orphan the
@@ -65,6 +72,38 @@ export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, o
       onClose();
     } catch {
       message.error(t('nodeStatusDeleteFailed'));
+    }
+  };
+
+  const openOffset = () => {
+    if (!row) return;
+    setTotalUpGb(Number(((row.boot_upload_bytes ?? 0) / GB).toFixed(4)));
+    setTotalDownGb(Number(((row.boot_download_bytes ?? 0) / GB).toFixed(4)));
+    setOffsetOpen(true);
+  };
+
+  const saveOffset = async () => {
+    if (!row || !row.node_id) return;
+    setOffsetSaving(true);
+    try {
+      const res = await api.put<unknown, ApiEnvelope<unknown>>(
+        `/nodes/${row.group_id}/traffic-offset/${encodeURIComponent(row.node_id)}`,
+        {
+          upload_total_bytes: Math.max(0, Math.round((totalUpGb ?? 0) * GB)),
+          download_total_bytes: Math.max(0, Math.round((totalDownGb ?? 0) * GB)),
+        },
+      );
+      if (res.code !== 0) {
+        message.error(res.message || t('trafficOffsetSaveFailed'));
+        return;
+      }
+      message.success(t('trafficOffsetSaved'));
+      setOffsetOpen(false);
+      onChanged?.();
+    } catch {
+      message.error(t('trafficOffsetSaveFailed'));
+    } finally {
+      setOffsetSaving(false);
     }
   };
 
@@ -142,7 +181,14 @@ export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, o
             {formatBps(row.upload_bps)} / {formatBps(row.download_bps)}
           </Descriptions.Item>
           <Descriptions.Item label={`${t('totalUpload')}/${t('totalDownload')}`}>
-            {formatBytes(row.boot_upload_bytes)} / {formatBytes(row.boot_download_bytes)}
+            <Space size={8} wrap>
+              <span>{formatBytes(row.boot_upload_bytes)} / {formatBytes(row.boot_download_bytes)}</span>
+              {isAdmin && row.node_id && (
+                <Button size="small" type="link" style={{ padding: 0 }} onClick={openOffset}>
+                  {t('trafficOffsetEdit')}
+                </Button>
+              )}
+            </Space>
           </Descriptions.Item>
           <Descriptions.Item label={t('systemUptime')}>{formatUptime(row.uptime, labels)}</Descriptions.Item>
           <Descriptions.Item label={t('lastSeen')}>{row.last_seen || '-'}</Descriptions.Item>
@@ -185,6 +231,28 @@ export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, o
           </Popconfirm>
         </div>
       )}
+      <Modal
+        title={t('trafficOffsetTitle')}
+        open={offsetOpen}
+        onCancel={() => setOffsetOpen(false)}
+        onOk={() => void saveOffset()}
+        confirmLoading={offsetSaving}
+        okText={t('save')}
+        cancelText={t('cancel')}
+        destroyOnClose
+      >
+        <div style={{ marginBottom: 12, color: 'var(--rp-text-tertiary)', fontSize: 12 }}>{t('trafficOffsetHint')}</div>
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <div>
+            <div>{t('trafficOffsetUpload')}</div>
+            <InputNumber min={0} step={1} precision={4} style={{ width: '100%' }} addonAfter="GB" value={totalUpGb} onChange={(v) => setTotalUpGb(Number(v ?? 0))} />
+          </div>
+          <div>
+            <div>{t('trafficOffsetDownload')}</div>
+            <InputNumber min={0} step={1} precision={4} style={{ width: '100%' }} addonAfter="GB" value={totalDownGb} onChange={(v) => setTotalDownGb(Number(v ?? 0))} />
+          </div>
+        </Space>
+      </Modal>
     </Drawer>
   );
 }

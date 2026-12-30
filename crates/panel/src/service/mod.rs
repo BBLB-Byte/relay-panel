@@ -13,6 +13,7 @@ pub mod node_watch;
 pub mod notify;
 pub mod password;
 pub mod profiles;
+pub mod rule_ops;
 pub mod rules;
 pub mod security;
 pub mod site;

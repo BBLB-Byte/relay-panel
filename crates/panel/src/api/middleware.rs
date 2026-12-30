@@ -124,6 +124,7 @@ async fn extract_auth_user(parts: &mut Parts, state: &AppState) -> Result<AuthUs
         if banned || !admin {
             return Err(AuthError::Unauthorized);
         }
+        crate::service::audit::remember_client_ip(record.user_id, ip);
         return Ok(AuthUser {
             user_id: record.user_id,
             admin: true,
@@ -186,6 +187,7 @@ async fn extract_auth_user(parts: &mut Parts, state: &AppState) -> Result<AuthUs
         return Err(AuthError::PasswordChangeRequired);
     }
 
+    crate::service::audit::remember_client_ip(token_data.claims.sub, ip);
     Ok(AuthUser {
         user_id: token_data.claims.sub,
         admin: db_admin,

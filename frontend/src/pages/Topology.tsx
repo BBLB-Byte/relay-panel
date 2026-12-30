@@ -1,4 +1,4 @@
-import { Button, Card, Empty, Space, Tag, Tooltip, Typography, message } from 'antd';
+import { Button, Card, Empty, Segmented, Space, Tag, Tooltip, Typography, message } from 'antd';
 import { ApartmentOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
@@ -53,6 +53,8 @@ export default function Topology() {
   const [rules, setRules] = useState<ForwardRule[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
+  // v1.6.1: 配置拓扑（所有规则/节点） vs 实时拓扑（只显示在线且有连接的链路）
+  const [view, setView] = useState<'config' | 'live'>('config');
 
   const load = useCallback(
     async (silent: boolean) => {
@@ -86,7 +88,34 @@ export default function Topology() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  const layout = useMemo(() => buildTopology(groups, nodes, rules), [groups, nodes, rules]);
+  // v1.6.1 realtime view: only online nodes, only unpaused rules whose inbound
+  // group has at least one online node with active connections, and only the
+  // groups referenced by those rules (monitor groups never appear here).
+  const liveNodes = useMemo(() => nodes.filter((n) => n.online), [nodes]);
+  const liveRules = useMemo(
+    () =>
+      rules.filter(
+        (r) =>
+          !r.paused &&
+          liveNodes.some((n) => n.group_id === r.device_group_in && (n.connections ?? 0) > 0),
+      ),
+    [rules, liveNodes],
+  );
+  const liveGroups = useMemo(() => {
+    const ids = new Set<number>();
+    for (const r of liveRules) {
+      ids.add(r.device_group_in);
+      if (r.device_group_out != null) ids.add(r.device_group_out);
+    }
+    return groups.filter((g) => ids.has(g.id));
+  }, [groups, liveRules]);
+  const layout = useMemo(
+    () =>
+      view === 'live'
+        ? buildTopology(liveGroups, liveNodes, liveRules)
+        : buildTopology(groups, nodes, rules),
+    [view, groups, nodes, rules, liveGroups, liveNodes, liveRules],
+  );
 
   const kindLabel = (kind: string) => {
     if (kind === 'in') return t('topologyKindIn');
@@ -226,13 +255,23 @@ export default function Topology() {
       }
       loading={loading && !loaded}
       extra={
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load(false)}>
-          {t('refresh')}
-        </Button>
+        <Space>
+          <Segmented
+            value={view}
+            onChange={(v) => setView(v as 'config' | 'live')}
+            options={[
+              { value: 'config', label: t('topologyViewConfig') },
+              { value: 'live', label: t('topologyViewLive') },
+            ]}
+          />
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load(false)}>
+            {t('refresh')}
+          </Button>
+        </Space>
       }
     >
       <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
-        {t('topologyHint')}
+        {view === 'live' ? t('topologyLiveHint') : t('topologyHint')}
       </Text>
       <Space wrap size={16} style={{ marginBottom: 12 }}>
         <Space size={6}>
@@ -252,7 +291,7 @@ export default function Topology() {
       </Space>
 
       {layout.rules.length === 0 ? (
-        <Empty description={t('topologyEmpty')} style={{ padding: '32px 0' }} />
+        <Empty description={view === 'live' ? t('topologyLiveEmpty') : t('topologyEmpty')} style={{ padding: '32px 0' }} />
       ) : (
         <div
           style={{

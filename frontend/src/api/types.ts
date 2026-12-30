@@ -506,9 +506,12 @@ export interface NodeTrafficPolicy {
   reset_nonce: string;
 }
 
-/** Usage the node itself reported for its current quota period. */
 export interface NodeQuotaUsage {
+  /** v1.6.1: folded cumulative totals under the policy's count mode. */
   used_bytes: number;
+  /** v1.6.1: cumulative upload / download from node status (+ correction offset). */
+  upload_bytes: number;
+  download_bytes: number;
   period_key: string;
   limit_bytes: number;
   over_limit: boolean;

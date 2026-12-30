@@ -13,6 +13,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
+Works with panel v1.7.0. Config protocol unchanged (still version 4).
+
+### Added
+
+- `node_control` WS message: `pause` closes this node's listeners (reversible),
+  `resume` rebuilds them from the cached config, `restart` cancels every live
+  forwarded connection and rebuilds all listeners.
+
+
 ## [1.5.1] - 2026-12-31
 
 Works with panel v1.5.1. Config protocol and wire format unchanged.
