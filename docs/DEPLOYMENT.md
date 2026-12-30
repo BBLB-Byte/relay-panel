@@ -18,7 +18,7 @@ only supported runtime.
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并拉取预构建的 GHCR 多架构镜像后运行 `deploy.sh`（无需本机编译）。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前已发布面板 `v1.7.1` 与节点 `node-v1.6.0`。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并拉取预构建的 GHCR 多架构镜像后运行 `deploy.sh`（无需本机编译）。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前已发布面板 `v1.7.2` 与节点 `node-v1.6.0`。
 
 不传参数时会在终端提示输入管理员用户名和密码（直接回车则用户名为 `admin`、密码随机生成）。也可以直接指定：
 
@@ -63,7 +63,7 @@ Two ways to run the stack:
 | Mode | What it does | When to use |
 |------|-------------|-------------|
 | **Source build** | Builds images locally from source (`docker-compose.yaml`). | Development, offline servers, custom modifications, or explicit `RELAYPANEL_BUILD_LOCAL=1`. |
-| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Published for `v1.7.1` / `node-v1.6.0` (`linux/amd64` + `linux/arm64`); default mode. |
+| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Published for `v1.7.2` / `node-v1.6.0` (`linux/amd64` + `linux/arm64`); default mode. |
 
 `install.sh` 和 `deploy.sh` 默认拉取预构建镜像；需要本地源码构建时设置 `RELAYPANEL_BUILD_LOCAL=1`。
 

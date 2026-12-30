@@ -117,7 +117,21 @@ export default function GroupLatency({
   // v1.6.1: compare ALL probe targets in one trend chart (each line = one
   // target averaged across the group's nodes). On by default; switch off to go
   // back to the per-node view of the currently selected target.
-  const [compareAll, setCompareAll] = useState(true);
+  const [compareAll, setCompareAll] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('relaypanel_latency_compare_all') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleCompareAll = (on: boolean) => {
+    setCompareAll(on);
+    try {
+      window.localStorage.setItem('relaypanel_latency_compare_all', on ? '1' : '0');
+    } catch {
+      // storage may be unavailable
+    }
+  };
   const [compareData, setCompareData] = useState<GroupLatencyResponse[]>([]);
   const [data, setData] = useState<GroupLatencyResponse | null>(null);
   const [state, setState] = useState<LoadState>('loading');
@@ -1087,7 +1101,7 @@ export default function GroupLatency({
               {targets.length > 1 && (
                 <Tooltip title={t('latencyCompareAllHint')}>
                   <Space size={6}>
-                    <Switch size="small" checked={compareAll} onChange={setCompareAll} data-testid="latency-compare-all" />
+                    <Switch size="small" checked={compareAll} onChange={toggleCompareAll} data-testid="latency-compare-all" />
                     <Text type="secondary" style={{ fontSize: 12 }}>{t('latencyCompareAll')}</Text>
                   </Space>
                 </Tooltip>

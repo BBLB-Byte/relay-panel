@@ -167,6 +167,16 @@ export default function Rules() {
   const [diagnosing, setDiagnosing] = useState<ForwardRule | null>(null);
   const [diagnoseLoading, setDiagnoseLoading] = useState(false);
   const [diagnoseResult, setDiagnoseResult] = useState<DiagnoseResponse | null>(null);
+  // v1.6.1: temporary pause / rule traffic threshold / diagnosis history dialogs.
+  const [tempPauseRule, setTempPauseRule] = useState<ForwardRule | null>(null);
+  const [tempPauseMinutes, setTempPauseMinutes] = useState(60);
+  const [thresholdRule, setThresholdRule] = useState<ForwardRule | null>(null);
+  const [thresholdDailyGb, setThresholdDailyGb] = useState(0);
+  const [thresholdMonthlyGb, setThresholdMonthlyGb] = useState(0);
+  const [thresholdSaving, setThresholdSaving] = useState(false);
+  const [historyRule, setHistoryRule] = useState<ForwardRule | null>(null);
+  const [historyRows, setHistoryRows] = useState<unknown[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
   // v1.2.7: the filters live in the URL, not in component state.
   //
   // They used to be plain useState, so a refresh dropped them and a link to
@@ -936,6 +946,64 @@ const IMPORT_DEFAULTS = {
 
   /** v0.4.8: run a diagnosis for a rule. The panel fans the probe out to the
    *  rule's inbound-group nodes over WS and waits up to 8s for results. */
+  const TRAFFIC_GB = 1024 ** 3;
+
+  const submitTempPause = async () => {
+    if (!tempPauseRule) return;
+    const res = await api.post<unknown, ApiEnvelope<unknown>>(`/rules/${tempPauseRule.id}/temporary-pause`, {
+      minutes: tempPauseMinutes,
+    });
+    if (res.code !== 0) { message.error(res.message || t('tempPauseFailed')); return; }
+    message.success(t('tempPauseDone').replace('{n}', String(tempPauseMinutes)));
+    setTempPauseRule(null);
+    void load();
+  };
+
+  const openThreshold = async (r: ForwardRule) => {
+    setThresholdRule(r);
+    try {
+      const res = await api.get<unknown, ApiEnvelope<Array<{ rule_id: number; daily_bytes: number; monthly_bytes: number }>>>('/admin/traffic-alerts/rules');
+      const row = (res.data ?? []).find((x) => x.rule_id === r.id);
+      setThresholdDailyGb(row?.daily_bytes ? Number((row.daily_bytes / TRAFFIC_GB).toFixed(4)) : 0);
+      setThresholdMonthlyGb(row?.monthly_bytes ? Number((row.monthly_bytes / TRAFFIC_GB).toFixed(4)) : 0);
+    } catch {
+      setThresholdDailyGb(0);
+      setThresholdMonthlyGb(0);
+    }
+  };
+
+  const submitThreshold = async () => {
+    if (!thresholdRule) return;
+    setThresholdSaving(true);
+    try {
+      const res = await api.put<unknown, ApiEnvelope<unknown>>(`/admin/traffic-alerts/rules/${thresholdRule.id}`, {
+        daily_bytes: Math.max(0, Math.round((thresholdDailyGb ?? 0) * TRAFFIC_GB)),
+        monthly_bytes: Math.max(0, Math.round((thresholdMonthlyGb ?? 0) * TRAFFIC_GB)),
+      });
+      if (res.code !== 0) { message.error(res.message || t('ruleThresholdSaveFailed')); return; }
+      message.success(t('ruleThresholdSaved'));
+      setThresholdRule(null);
+    } catch {
+      message.error(t('ruleThresholdSaveFailed'));
+    } finally {
+      setThresholdSaving(false);
+    }
+  };
+
+  const openHistory = async (r: ForwardRule) => {
+    setHistoryRule(r);
+    setHistoryRows([]);
+    setHistoryLoading(true);
+    try {
+      const res = await api.get<unknown, ApiEnvelope<unknown[]>>(`/rules/${r.id}/diagnose/history`);
+      setHistoryRows(res.code === 0 ? res.data ?? [] : []);
+    } catch {
+      setHistoryRows([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
   const handleDiagnose = async (r: ForwardRule) => {
     setDiagnosing(r);
     setDiagnoseResult(null);
@@ -1153,6 +1221,11 @@ const IMPORT_DEFAULTS = {
               {t('restart')}
             </Button>
           </Popconfirm>
+          <Button size="small" type="text" onClick={() => { setTempPauseMinutes(60); setTempPauseRule(r); }}>{t('tempPause')}</Button>
+          {isAdmin && (
+            <Button size="small" type="text" onClick={() => void openThreshold(r)}>{t('ruleTrafficThreshold')}</Button>
+          )}
+          <Button size="small" type="text" onClick={() => void openHistory(r)}>{t('diagnoseHistory')}</Button>
           <Popconfirm title={t('deleteRuleConfirm')} onConfirm={() => handleDelete(r.id)}>
             <Button danger size="small" type="text" aria-label={`${t('delete')} ${r.name}`}>{t('delete')}</Button>
           </Popconfirm>
@@ -1936,6 +2009,48 @@ const IMPORT_DEFAULTS = {
           </>
         ) : (
           <Text type="secondary">{t('diagnoseIdle')}</Text>
+        )}
+      </Modal>
+
+      <Modal
+        title={tempPauseRule ? `${t('tempPause')} · ${tempPauseRule.name}` : t('tempPause')}
+        open={tempPauseRule !== null}
+        onCancel={() => setTempPauseRule(null)}
+        onOk={() => void submitTempPause()}
+        okText={t('ok')}
+        cancelText={t('cancel')}
+      >
+        <div style={{ marginBottom: 8 }}>{t('tempPauseHint')}</div>
+        <InputNumber min={1} max={43200} value={tempPauseMinutes} onChange={(v) => setTempPauseMinutes(Number(v ?? 60))} addonAfter={t('minutes')} style={{ width: 200 }} />
+      </Modal>
+      <Modal
+        title={thresholdRule ? `${t('ruleTrafficThreshold')} · ${thresholdRule.name}` : t('ruleTrafficThreshold')}
+        open={thresholdRule !== null}
+        onCancel={() => setThresholdRule(null)}
+        onOk={() => void submitThreshold()}
+        confirmLoading={thresholdSaving}
+        okText={t('save')}
+        cancelText={t('cancel')}
+      >
+        <div style={{ marginBottom: 8, color: 'var(--rp-text-tertiary)', fontSize: 12 }}>{t('ruleTrafficThresholdHint')}</div>
+        <div>{t('ruleDailyThreshold')}</div>
+        <InputNumber min={0} step={1} precision={4} value={thresholdDailyGb} onChange={(v) => setThresholdDailyGb(Number(v ?? 0))} addonAfter="GB" style={{ width: '100%', marginBottom: 12 }} />
+        <div>{t('ruleMonthlyThreshold')}</div>
+        <InputNumber min={0} step={1} precision={4} value={thresholdMonthlyGb} onChange={(v) => setThresholdMonthlyGb(Number(v ?? 0))} addonAfter="GB" style={{ width: '100%' }} />
+      </Modal>
+      <Modal
+        title={historyRule ? `${t('diagnoseHistory')} · ${historyRule.name}` : t('diagnoseHistory')}
+        open={historyRule !== null}
+        onCancel={() => setHistoryRule(null)}
+        footer={<Button onClick={() => setHistoryRule(null)}>{t('close')}</Button>}
+        width={720}
+      >
+        {historyLoading ? (
+          <div style={{ textAlign: 'center', padding: 24 }}><Spin /></div>
+        ) : historyRows.length === 0 ? (
+          <Text type="secondary">{t('diagnoseHistoryEmpty')}</Text>
+        ) : (
+          <pre style={{ maxHeight: 420, overflow: 'auto', fontSize: 12 }}>{JSON.stringify(historyRows, null, 2)}</pre>
         )}
       </Modal>
 

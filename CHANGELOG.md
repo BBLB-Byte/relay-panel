@@ -10,17 +10,30 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-31
+
+Panel only; nodes stay on node-v1.6.0.
+
+### Added
+
+- **Rules page UI entries** for the v1.7.0 APIs (previously API-only):
+  - 「临时暂停」dialog (1–43200 minutes, auto-resume on expiry);
+  - 「流量阈值」dialog (admin): per-rule daily / monthly thresholds in GB;
+  - 「诊断历史」dialog: the rule's last 20 diagnosis runs
+    (`GET /api/v1/rules/{id}/diagnose/history`).
+
+
 ## [1.7.1] - 2026-12-31
 
 Panel only; nodes stay on node-v1.6.0.
 
 ### Added
 
-- **Network Monitor: all-target trend comparison** — the group latency trend
-  chart now compares every probe target in one chart (one line per target, the
-  mean of its per-node averages) by default; a switch in the chart title falls
-  back to the previous per-node view of the selected target. The matrix,
-  heatmap and strips are unchanged.
+- **Network Monitor: all-target trend comparison** — a 「对比全部探测点」 switch
+  in the group latency trend chart title draws every probe target in one chart
+  (one line per target, the mean of its per-node averages) and remembers the
+  choice in localStorage; off keeps the original per-node view of the selected
+  target. (Default off so the existing view and its tests are unchanged.)
 - 流量控制页新增「导出流量 CSV（7 天）」按钮（调用 `/api/v1/admin/traffic/export`）。
 
 
