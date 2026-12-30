@@ -2,6 +2,11 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：发布 1.4.1（面板）
+
+- 面板版本更新为 `1.4.1`：`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`docker-compose.release.yaml` 面板镜像标签、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`；节点保持 `node-v1.4.0`。
+- `CHANGELOG.md` 新增 `## [1.4.1] - 2026-12-30` 发布说明（延迟监控内置探测目标）。
+- 推送标签 `v1.4.1`（仅面板）触发 Docker Release 工作流，构建并发布 `ghcr.io/bblb-byte/relay-panel-panel:1.4.1`（含 `:latest`）与 GitHub Release `v1.4.1`。
 ## 2026-12-30：延迟监控内置探测目标
 
 - 延迟监控新增 9 个内置探测目标（来自提供的「目标.txt」）：北京 / 上海 / 广东 × 电信 / 联通 / 移动 的 zstaticcdn 探测节点，TCP 80 端口。
@@ -115,11 +120,11 @@ npm run build
 
 ```bash
 # 在仓库根目录使用 Git Bash 执行
-bash scripts/release-check.sh panel 1.4.0
+bash scripts/release-check.sh panel 1.4.1
 bash scripts/release-check.sh node 1.4.0
 ```
 
-本次验证结果：前端类型检查、Lint、50 个测试文件共 762 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 665，共 961 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过；`release-check.sh panel 1.4.0` 与 `release-check.sh node 1.4.0` 均为 84 OK / 0 FAIL。
+本次验证结果：前端类型检查、Lint、50 个测试文件共 764 项测试和生产构建全部通过；Rust 格式检查、`cargo clippy --workspace --all-targets -- -D warnings` 与 workspace 测试（节点 267、共享 29、面板 668，共 964 项）全部通过；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过；`release-check.sh panel 1.4.1` 与 `release-check.sh node 1.4.0` 均为 84 OK / 0 FAIL。
 
 如修改了 Rust 代码，另外执行：
 

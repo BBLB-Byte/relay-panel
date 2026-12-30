@@ -10,6 +10,23 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-30
+
+Panel only: nodes stay on node-v1.4.0. The config protocol and the database are
+unchanged.
+
+### Added
+
+- **Built-in latency probe targets**: the latency monitor now ships with nine
+  ready-to-use probe targets — Beijing / Shanghai / Guangdong × China Telecom /
+  Unicom / Mobile (the zstaticcdn probe hosts, TCP port 80). Newly created
+  device groups get them automatically with the default 10-second interval, and
+  an existing group can add them from Device Groups → Latency monitoring →
+  「内置目标」: either all missing ones in one click or one at a time. A probe
+  already in the list (same host, kind and port) is skipped and the 16-target
+  limit still applies. `GET /api/v1/admin/latency/presets` returns the built-in
+  list. Custom targets work exactly as before — built-in and custom targets are
+  stored, probed and shown the same way, and either can be edited or removed.
 ## [1.4.0] - 2026-12-30
 
 Released with node-v1.4.0. The config protocol is unchanged; existing databases
