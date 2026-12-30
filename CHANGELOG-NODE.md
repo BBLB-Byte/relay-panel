@@ -13,6 +13,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-31
+
+Works with panel v1.5.1. Config protocol and wire format unchanged.
+
+### Fixed
+
+- CPU%/memory sampling on Linux now reads `/proc/stat` and `/proc/meminfo`
+  directly (delta-based CPU, MemTotal − MemAvailable for memory) instead of
+  relying on sysinfo, fixing CPU pinned at 100% and frozen memory values on the
+  static-musl node build. sysinfo remains the fallback on other platforms.
+
+
 ## [1.5.0] - 2026-12-30
 
 Works with panel v1.5.0. The config protocol is unchanged (still version 4).

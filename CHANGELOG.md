@@ -10,6 +10,27 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-31
+
+Released with node-v1.5.1.
+
+### Fixed
+
+- **Node traffic-control usage was always 0**: the panel's status handler builds
+  its own JSON and did not persist the four `quota_*` fields the node reports
+  (`quota_used_bytes`, `quota_period_key`, `quota_limit_bytes`,
+  `quota_over_limit`), so `/traffic-control` always showed 0 bytes and never
+  flagged over-limit. They are now stored and the per-node usage bar works.
+- **Node CPU / memory readings**: on Linux the node now computes CPU usage from
+  the delta of two `/proc/stat` readings and memory from `/proc/meminfo`
+  (MemTotal − MemAvailable), falling back to sysinfo elsewhere. This fixes the
+  CPU-stuck-at-100% / memory-frozen readings seen on node-v1.5.0 static builds.
+- **Node naming in the detail drawer**: the admin-editable node name (label)
+  is now shown as 「节点名称」 directly in the node detail drawer and can be
+  edited there; the random `node_id` is labelled 「节点 ID（内部标识，不可修改）」
+  so it is no longer mistaken for a name.
+
+
 ## [1.5.0] - 2026-12-30
 
 Released with node-v1.5.0. The config protocol is unchanged (still v4); the

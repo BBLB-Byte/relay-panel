@@ -458,6 +458,13 @@ pub async fn report_status(
             // /admin/connections; get_node_status strips it so the node-status
             // board response stays small.
             "connection_list": req.connections,
+            // v1.5.0: node-local traffic quota usage reported by node-v1.5.0+.
+            // v1.5.1 fix: these four were missing from this hand-built JSON, so
+            // the /traffic-control page always read 0 for every node.
+            "quota_used_bytes": req.quota_used_bytes,
+            "quota_period_key": req.quota_period_key,
+            "quota_limit_bytes": req.quota_limit_bytes,
+            "quota_over_limit": req.quota_over_limit,
         });
         // Status persistence is best-effort: the original used .ok() to swallow
         // any DB error so a transient failure never broke the report cycle.

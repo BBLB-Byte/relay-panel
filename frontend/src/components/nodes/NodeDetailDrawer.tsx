@@ -1,5 +1,5 @@
  
-import { Drawer, Descriptions, Tag, Button, Popconfirm, message } from 'antd';
+import { Drawer, Descriptions, Tag, Button, Popconfirm, message, Typography } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
 import { formatPercent, formatBytes, formatBps, formatUptime } from '../../utils/format';
 import { useI18n } from '../../i18n/context';
@@ -16,15 +16,39 @@ interface Props {
   isAdmin: boolean;
   panelProtocol: number;
   onDeleted?: () => void;
+  /** v1.5.1: called after the node name (label) was saved, to refresh rows. */
+  onChanged?: () => void;
 }
 
 /** Full-metric detail drawer for one node. Admin sees extra fields (node_id,
  *  config protocol, interface, disk mount, process uptime, listener errors, a
  *  delete-status action). Regular users see only safe metrics — no node_id,
  *  no token, no config protocol, no listener errors, no management actions. */
-export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, onDeleted }: Props) {
+export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, onDeleted, onChanged }: Props) {
   const { t } = useI18n();
   const labels = { d: t('uptimeDay'), h: t('uptimeHour'), m: t('uptimeMinute'), s: t('uptimeSecond') };
+
+  /** v1.5.1: save the node's display name (the admin-given label). The random
+   *  node_id stays the immutable internal key — renaming it would orphan the
+   *  node's status / latency history / traffic policy. */
+  const saveLabel = async (next: string) => {
+    if (!row || !row.node_id) return;
+    if (next.trim() === (row.label ?? '')) return;
+    try {
+      const res = await api.put<unknown, ApiEnvelope<string | null>>(
+        `/nodes/${row.group_id}/label/${encodeURIComponent(row.node_id)}`,
+        { label: next },
+      );
+      if (res.code !== 0) {
+        message.error(res.message || t('nodeLabelSaveFailed'));
+        return;
+      }
+      message.success(t('nodeLabelSaved'));
+      onChanged?.();
+    } catch {
+      message.error(t('nodeLabelSaveFailed'));
+    }
+  };
 
   const handleDelete = async () => {
     if (!row) return;
@@ -51,7 +75,25 @@ export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, o
     <Drawer title={row?.group_name || t('resourceDetails')} open={open} onClose={onClose} size={440}>
       {row && (
         <Descriptions column={1} size="small" bordered>
-          {row.label && <Descriptions.Item label={t('nodeLabel')}>{row.label}</Descriptions.Item>}
+          <Descriptions.Item label={t('nodeLabel')}>
+            {isAdmin && row.node_id ? (
+              <Typography.Text
+                editable={{
+                  text: row.label ?? '',
+                  maxLength: 40,
+                  tooltip: t('nodeLabelEdit'),
+                  triggerType: ['icon'],
+                  onChange: (next: string) => {
+                    void saveLabel(next);
+                  },
+                }}
+              >
+                {row.label || t('nodeLabelAdd')}
+              </Typography.Text>
+            ) : (
+              row.label || '-'
+            )}
+          </Descriptions.Item>
           <Descriptions.Item label={t('status')}>
             {row.online ? <><Tag color="green">{t('online')}</Tag>{wsDownTag(row, t)}</> : <Tag>{t('offline')}</Tag>}
           </Descriptions.Item>
@@ -108,7 +150,9 @@ export function NodeDetailDrawer({ row, open, onClose, isAdmin, panelProtocol, o
           {/* Admin-only fields */}
           {isAdmin && (
             <>
-              <Descriptions.Item label="node_id">{row.node_id || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('nodeIdLabel')}>
+                <span className="rp-mono">{row.node_id || '-'}</span>
+              </Descriptions.Item>
               <Descriptions.Item label={t('configProtocolVersion')}>
                 {(() => {
                   const v = row.config_protocol_version;

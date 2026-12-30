@@ -2,6 +2,13 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-31：修复与节点名称（面板 v1.5.1 / 节点 node-v1.5.1）
+
+- 修复 1.5.0 流量控制用量显示为 0：面板 `report_status` 手写状态 JSON 时遗漏了 `quota_used_bytes / quota_period_key / quota_limit_bytes / quota_over_limit` 四个字段，现已写入，`/traffic-control` 的节点已用流量与超额标记正常显示。
+- 修复节点 CPU / 内存显示异常（CPU 一直接近 100%、内存不变化）：Linux 节点改为直接读取 `/proc/stat` 两次采样的差值计算 CPU 使用率、读取 `/proc/meminfo`（MemTotal − MemAvailable）计算内存，其它平台与 /proc 不可用时仍回退 sysinfo。
+- 节点详情抽屉：管理员可直接编辑「节点名称」（沿用节点备注 label，`PUT /nodes/{group_id}/label/{node_id}`）；随机生成的 `node_id` 改标为「节点 ID（内部标识，不可修改）」，避免被误认为名称；界面里「备注」统一改称「节点名称」。
+- 版本更新：面板 `1.5.1`、节点 `1.5.1`（`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`crates/node/Cargo.toml`、`scripts/relay-node-install.sh`、`docker-compose.release.yaml`、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`）。
+
 ## 2026-12-30：节点级流量控制（面板 v1.5.0 / 节点 node-v1.5.0）
 
 - 重做流量控制：旧版是「整个面板一个上限，汇总所有节点上报后暂停/限速全部规则」，一个分组挂多台服务器时会互相牵连。新版改为**按节点设置、在节点端计量并执行**：每台节点（`node_status:{group_id}:{node_id}`）独立一份策略，同一分组下的多台服务器互不影响。

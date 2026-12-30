@@ -883,6 +883,11 @@ pub struct NodeMetrics {
     /// has no IPv6 connectivity; one family failing NEVER clears the other.
     public_ipv4: RwLock<Option<String>>,
     public_ipv6: RwLock<Option<String>>,
+    /// v1.5.1: previous `/proc/stat` aggregate (total jiffies, idle jiffies) on
+    /// Linux, so CPU% is computed from the delta of two real readings instead
+    /// of relying on sysinfo's sampling in static musl builds.
+    #[cfg(target_os = "linux")]
+    last_proc_cpu: Mutex<Option<(u64, u64)>>,
 }
 
 impl NodeMetrics {
@@ -909,6 +914,8 @@ impl NodeMetrics {
             disk_collector: crate::disks::DiskCollector::with_ttl(crate::disks::DISK_CACHE_TTL),
             public_ipv4: RwLock::new(None),
             public_ipv6: RwLock::new(None),
+            #[cfg(target_os = "linux")]
+            last_proc_cpu: Mutex::new(None),
         }
     }
 
@@ -930,6 +937,10 @@ impl NodeMetrics {
             let mut s = self.sys.lock().await;
             s.refresh_cpu_usage();
         }
+        #[cfg(target_os = "linux")]
+        {
+            *self.last_proc_cpu.lock().await = read_proc_cpu_times();
+        }
         // Seed the network baseline so the second report can compute a rate.
         let now = Instant::now();
         let current = self.sample_networks().await;
@@ -946,6 +957,11 @@ impl NodeMetrics {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
             let mut s = me.sys.lock().await;
             s.refresh_cpu_usage();
+            drop(s);
+            #[cfg(target_os = "linux")]
+            {
+                *me.last_proc_cpu.lock().await = read_proc_cpu_times();
+            }
         });
     }
 
@@ -1135,6 +1151,57 @@ struct MetricsSnapshot {
 /// /proc/uptime is two fields: `<uptime_secs> <idle_secs>`. We take the floor
 /// of the first. Returns 0 if the file is missing/unreadable (the panel treats
 /// 0 as "unknown" gracefully). Factored out so it's unit-testable.
+/// v1.5.1: aggregate CPU jiffies + idle jiffies from the first line of
+/// `/proc/stat` (`cpu user nice system idle iowait irq softirq steal ...`).
+/// Guest fields are deliberately excluded: they are already counted in
+/// user/nice by the kernel.
+#[cfg(target_os = "linux")]
+fn read_proc_cpu_times() -> Option<(u64, u64)> {
+    let raw = std::fs::read_to_string("/proc/stat").ok()?;
+    let line = raw.lines().next()?;
+    let mut parts = line.split_whitespace();
+    if parts.next()? != "cpu" {
+        return None;
+    }
+    let vals: Vec<u64> = parts
+        .take(8)
+        .filter_map(|v| v.parse::<u64>().ok())
+        .collect();
+    if vals.len() < 4 {
+        return None;
+    }
+    let idle = vals[3].saturating_add(*vals.get(4).unwrap_or(&0));
+    let total: u64 = vals.iter().sum();
+    Some((total, idle))
+}
+
+/// v1.5.1: (total_bytes, used_bytes) from `/proc/meminfo`.
+/// used = MemTotal - MemAvailable (falls back to MemFree when the kernel is
+/// too old to export MemAvailable).
+#[cfg(target_os = "linux")]
+fn read_proc_mem() -> Option<(u64, u64)> {
+    let raw = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let mut total_kb = 0u64;
+    let mut avail_kb: Option<u64> = None;
+    let mut free_kb: Option<u64> = None;
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            total_kb = rest.split_whitespace().next()?.parse().ok()?;
+        } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            avail_kb = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+        } else if let Some(rest) = line.strip_prefix("MemFree:") {
+            free_kb = rest.split_whitespace().next().and_then(|v| v.parse().ok());
+        }
+    }
+    let avail_kb = avail_kb.or(free_kb)?;
+    if total_kb == 0 {
+        return None;
+    }
+    let total = total_kb.saturating_mul(1024);
+    let used = total_kb.saturating_sub(avail_kb).saturating_mul(1024);
+    Some((total, used))
+}
+
 fn read_system_uptime_secs() -> u64 {
     match std::fs::read_to_string("/proc/uptime") {
         Ok(s) => s
@@ -1192,35 +1259,67 @@ fn resolve_network_interface(configured: &str) -> Option<String> {
 }
 
 impl NodeMetrics {
+    /// v1.5.1: CPU% (0..100) + (mem_pct, mem_total_bytes, mem_used_bytes).
+    ///
+    /// Linux: compute CPU from the delta of two `/proc/stat` aggregate
+    /// readings and memory from `/proc/meminfo` (MemTotal - MemAvailable).
+    /// Falls back to sysinfo when /proc is unavailable (and everywhere else).
+    async fn sample_cpu_mem(&self) -> (f32, f32, u64, u64) {
+        #[cfg(target_os = "linux")]
+        {
+            if let Some((cur_total, cur_idle)) = read_proc_cpu_times() {
+                if let Some((total, used)) = read_proc_mem() {
+                    let mut last = self.last_proc_cpu.lock().await;
+                    let cpu = match *last {
+                        Some((prev_total, prev_idle)) if cur_total > prev_total => {
+                            let dt = cur_total - prev_total;
+                            let di = cur_idle.saturating_sub(prev_idle).min(dt);
+                            (((dt - di) as f64 / dt as f64) * 100.0) as f32
+                        }
+                        _ => 0.0,
+                    };
+                    *last = Some((cur_total, cur_idle));
+                    let mem_pct = if total > 0 {
+                        (used as f64 / total as f64 * 100.0) as f32
+                    } else {
+                        0.0
+                    };
+                    return (cpu.clamp(0.0, 100.0), mem_pct, total, used);
+                }
+            }
+        }
+        let mut s = self.sys.lock().await;
+        s.refresh_cpu_usage();
+        s.refresh_memory();
+        let cpu = s.global_cpu_usage();
+        let mem_total = s.total_memory();
+        let mem_used = s.used_memory();
+        let mem_pct = if mem_total > 0 {
+            (mem_used as f64 / mem_total as f64) * 100.0
+        } else {
+            0.0
+        };
+        (
+            (cpu as f32).clamp(0.0, 100.0),
+            mem_pct as f32,
+            mem_total,
+            mem_used,
+        )
+    }
+
     /// Collect one snapshot: CPU/mem/disk + network rate (delta since the last
     /// call) + cumulative NIC totals + cached public IP.
     async fn snapshot(&self) -> MetricsSnapshot {
         // --- CPU + memory + system uptime ---
-        let (cpu, mem_pct, mem_total, mem_used, system_uptime) = {
-            let mut s = self.sys.lock().await;
-            s.refresh_cpu_usage();
-            s.refresh_memory();
-            let cpu = s.global_cpu_usage();
-            let mem_total = s.total_memory();
-            let mem_used = s.used_memory();
-            let mem_pct = if mem_total > 0 {
-                (mem_used as f64 / mem_total as f64) * 100.0
-            } else {
-                0.0
-            };
-            // System uptime (since OS boot), NOT process uptime. Read directly
-            // from /proc/uptime on Linux (the only supported platform) rather
-            // than via sysinfo, whose uptime API changed across 0.30/0.32 and
-            // is unreliable to depend on. Falls back to 0 if unreadable.
-            let system_uptime = read_system_uptime_secs();
-            (
-                cpu as f32,
-                mem_pct as f32,
-                mem_total,
-                mem_used,
-                system_uptime,
-            )
-        };
+        // v1.5.1: on Linux read /proc/stat + /proc/meminfo directly (sysinfo
+        // fallback). This keeps CPU%/memory correct in static musl builds where
+        // sysinfo's sampling could stick at 100% / a frozen memory figure.
+        let (cpu, mem_pct, mem_total, mem_used) = self.sample_cpu_mem().await;
+        // System uptime (since OS boot), NOT process uptime. Read directly
+        // from /proc/uptime on Linux (the only supported platform) rather
+        // than via sysinfo, whose uptime API changed across 0.30/0.32 and
+        // is unreliable to depend on. Falls back to 0 if unreadable.
+        let system_uptime = read_system_uptime_secs();
 
         // --- Primary disk (root partition `/`) ---
         // Refresh before reading: without this disks only reflects the snapshot
@@ -1666,6 +1765,7 @@ pub fn spawn_public_ip_refresher(metrics: Arc<NodeMetrics>) {
 
 #[cfg(test)]
 mod tests {
+
     use super::*;
     use std::net::{Ipv4Addr, SocketAddrV4};
 

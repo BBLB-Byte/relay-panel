@@ -469,6 +469,7 @@ export default function NodeStatus() {
         isAdmin={isAdmin}
         panelProtocol={panelProtocol}
         onDeleted={refresh}
+        onChanged={refresh}
       />
     </>
   );
