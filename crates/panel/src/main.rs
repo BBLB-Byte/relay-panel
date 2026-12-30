@@ -62,6 +62,7 @@ async fn main() {
     // layer limited to exactly those origins. This replaces the old
     // `CorsLayer::permissive()`, which let ANY origin call the admin API.
     let mut app = Router::new()
+        .route("/metrics", axum::routing::get(api::metrics::metrics))
         .nest("/api/v1", api::routes())
         .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
         .fallback_service(public_dir);

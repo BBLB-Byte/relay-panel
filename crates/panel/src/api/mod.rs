@@ -13,6 +13,7 @@ pub mod diagnose;
 pub mod geoip;
 pub mod groups;
 pub mod health_check;
+pub mod metrics;
 pub mod middleware;
 pub mod node;
 pub mod notify;
@@ -108,7 +109,8 @@ pub fn routes() -> Router<AppState> {
             "/admin/security/sessions/{id}",
             axum::routing::delete(security::revoke_session),
         )
-        // Panel-side health checks and node diagnostics.
+        // Prometheus exposition (also exposed at root /metrics in main.rs).
+        .route("/metrics", axum::routing::get(metrics::metrics)) // Panel-side health checks and node diagnostics.
         .route(
             "/admin/health-checks",
             axum::routing::get(health_check::get_health_checks)
