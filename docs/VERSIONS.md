@@ -23,7 +23,7 @@ pre-flight check.
 | 1 | `crates/panel/Cargo.toml` | `version = "x.y.z"` |
 | 2 | `crates/panel/src/config.rs` | `COMPILED_APP_VERSION` (the panel's own version, shown in the update-check UI). Overridable at runtime via the `APP_VERSION` env var. |
 | 3 | `docker-compose.release.yaml` | the panel image tag — `RELAYPANEL_PANEL_TAG` default (`ghcr.io/bblb-byte/relay-panel-panel:x.y.z`) |
-| 4 | `README.md` | keep the `https://github.com/BBLB-Byte/relay-panel` repository link; public release badges are optional while the repository is private |
+| 4 | `README.md` | keep the `https://github.com/BBLB-Byte/relay-panel` repository link; release badges are optional |
 
 Also bump, but not part of the "must match" set:
 - `CHANGELOG.md` — add a new `## [x.y.z] - YYYY-MM-DD` section describing the

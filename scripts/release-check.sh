@@ -189,8 +189,8 @@ if [ "$TRACK" = "panel" ]; then
         fail "docker-compose.release.yaml: panel image tag ${VERSION} not found"
     fi
 
-    # README must point at this private repository. Public release badges are
-    # optional while the repository is private.
+    # README must point at the BBLB-Byte repository. Release badges are
+    # optional.
     for rf in README.md; do
         if grep -q "github.com/BBLB-Byte/relay-panel" "$rf" 2>/dev/null; then
             ok "$rf links to the BBLB-Byte repository"
