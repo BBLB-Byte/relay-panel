@@ -656,6 +656,7 @@ mod tests {
             &Claims {
                 sub,
                 admin: true, // ignored by the server: the database decides
+                sid: String::new(),
                 token_version: 0,
                 exp: chrono::Utc::now().timestamp() as usize + 3600,
             },

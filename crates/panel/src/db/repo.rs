@@ -211,6 +211,8 @@ pub trait UserRepository: Send + Sync {
     /// Change the current user's own username. Returns rows affected
     /// (0 = user not found). A duplicate username surfaces as DbError::UniqueViolation.
     async fn update_own_username(&self, id: i64, username: &str) -> Result<u64, DbError>;
+    /// Bump token_version to invalidate every existing JWT session for a user.
+    async fn bump_token_version(&self, id: i64) -> Result<u64, DbError>;
     /// v0.4.10 PR4: admin password reset. Atomically sets the new hash, bumps
     /// token_version (revoking the target's sessions), and sets
     /// must_change_password to the given value (so a temporary password forces

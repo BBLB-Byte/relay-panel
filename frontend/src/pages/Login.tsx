@@ -3,7 +3,7 @@ import { UserOutlined, LockOutlined, InfoCircleOutlined } from '@ant-design/icon
 import { useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import api from '../api/client';
-import type { ApiEnvelope, AuthStatus, LoginResponse } from '../api/types';
+import type { ApiEnvelope, AuthStatus, LoginRequest, LoginResponse } from '../api/types';
 import { useI18n } from '../i18n/context';
 import { useAuth } from '../auth/useAuth';
 import { useSite } from '../hooks/useSite';
@@ -18,25 +18,41 @@ export default function Login() {
   // v0.4.22: whether to show the "change default password" security banner.
   // Driven by the server's must_change_password flag on the admin account.
   const [showPwdWarning, setShowPwdWarning] = useState(false);
+  const [totpEnabled, setTotpEnabled] = useState(false);
+  const [needTotp, setNeedTotp] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [form] = Form.useForm<LoginRequest>();
 
   useEffect(() => {
     api
       .get<unknown, ApiEnvelope<AuthStatus>>('/auth/status')
       .then((res) => {
         setShowPwdWarning(res.data?.default_password_change_required === true);
+        setTotpEnabled(res.data?.totp_enabled === true);
       })
       .catch(() => { /* the login form still works if the status probe fails */ });
   }, []);
 
-  const onFinish = async (values: { username: string; password: string }) => {
+  const onFinish = async (values: LoginRequest) => {
     setSubmitting(true);
     try {
-      const res = await api.post<unknown, ApiEnvelope<LoginResponse>>('/auth/login', values);
+      const payload: LoginRequest = {
+        username: values.username,
+        password: values.password,
+      };
+      if (values.totp_code?.trim()) payload.totp_code = values.totp_code.trim();
+      const res = await api.post<unknown, ApiEnvelope<LoginResponse>>('/auth/login', payload);
+      if (res.code === 428) {
+        setNeedTotp(true);
+        message.warning(res.message || t('totpRequired'));
+        return;
+      }
       if (res.code !== 0 || !res.data) {
         message.error(res.message || t('loginFailedMsg'));
         return;
       }
+      setNeedTotp(false);
+      form.resetFields();
       // v0.4.10: login() persists the token then fetches /user/me so the role
       // comes from the server (not the login response, which could diverge).
       await login(res.data.token);
@@ -84,7 +100,7 @@ export default function Login() {
           />
         )}
 
-        <Form onFinish={onFinish} size="large">
+        <Form form={form} onFinish={onFinish} size="large">
           <Form.Item name="username" rules={[{ required: true, message: t('usernameRequired') }]}>
             <Input
               prefix={<UserOutlined style={{ color: 'var(--rp-text-tertiary)' }} />}
@@ -102,6 +118,21 @@ export default function Login() {
               autoComplete="current-password"
             />
           </Form.Item>
+          {(totpEnabled || needTotp) && (
+            <Form.Item
+              name="totp_code"
+              rules={needTotp ? [{ required: true, message: t('totpRequired') }] : []}
+            >
+              <Input
+                prefix={<LockOutlined style={{ color: 'var(--rp-text-tertiary)' }} />}
+                placeholder={t('totpCode')}
+                aria-label={t('totpCode')}
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                maxLength={6}
+              />
+            </Form.Item>
+          )}
           <Form.Item style={{ marginBottom: 12 }}>
             <Button type="primary" htmlType="submit" block loading={submitting}>{t('login')}</Button>
           </Form.Item>

@@ -404,6 +404,50 @@ export interface UserSelf {
 /** Public login-status response (GET /auth/status). */
 export interface AuthStatus {
   default_password_change_required: boolean;
+  /** True when TOTP two-factor authentication is enabled for the admin. */
+  totp_enabled?: boolean;
+}
+
+export interface LoginRequest {
+  username: string;
+  password: string;
+  totp_code?: string;
+}
+
+export interface ApiTokenPublic {
+  id: string;
+  name: string;
+  prefix: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface SessionRecord {
+  id: string;
+  ip: string | null;
+  user_agent: string;
+  created_at: string;
+  last_seen_at: string;
+  revoked: boolean;
+}
+
+export interface SecurityOverview {
+  totp_enabled: boolean;
+  totp_pending: boolean;
+  ip_allowlist: string[];
+  current_ip: string | null;
+  api_tokens: ApiTokenPublic[];
+  sessions: SessionRecord[];
+}
+
+export interface TotpSetupResponse {
+  secret: string;
+  otpauth_uri: string;
+}
+
+export interface CreateApiTokenResponse {
+  token: string;
+  record: ApiTokenPublic;
 }
 
 // === v0.4.8: rule diagnosis ===  === v0.4.9: TCP-only + panel→ingress probe ===

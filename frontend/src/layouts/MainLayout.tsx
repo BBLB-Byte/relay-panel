@@ -56,6 +56,7 @@ export default function MainLayout() {
   const systemChildren = [
     { key: '/site-settings', label: t('siteSettings') },
     { key: '/notify-settings', label: t('notifySettings') },
+    { key: '/security-settings', label: t('securitySettings') },
     { key: '/audit-log', label: t('auditLog') },
   ];
   const adminOnlyItems = [
@@ -233,6 +234,7 @@ export default function MainLayout() {
     '/groups': t('deviceGroups'),
     '/site-settings': t('siteSettings'),
     '/notify-settings': t('notifySettings'),
+    '/security-settings': t('securitySettings'),
     '/audit-log': t('auditLog'),
   };
   const currentSectionLabel = flatNavLabels[selectedMenuKey] || '';

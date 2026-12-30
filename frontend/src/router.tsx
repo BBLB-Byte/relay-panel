@@ -31,6 +31,7 @@ const Account = lazy(() => import('./pages/Account'));
 const AuditLog = lazy(() => import('./pages/AuditLog'));
 const SiteSettings = lazy(() => import('./pages/SiteSettings'));
 const NotifySettings = lazy(() => import('./pages/NotifySettings'));
+const SecuritySettings = lazy(() => import('./pages/SecuritySettings'));
 const Forbidden = lazy(() => import('./pages/Forbidden'));
 const RoleHome = lazy(() => import('./RoleHome'));
 
@@ -85,6 +86,7 @@ export const router = createBrowserRouter([
       // Notification settings are their own entry in the System Settings
       // submenu.
       { path: 'notify-settings', element: <RequireAdmin><NotifySettings /></RequireAdmin> },
+      { path: 'security-settings', element: <RequireAdmin><SecuritySettings /></RequireAdmin> },
       // Account is open to every authenticated user (admin or not).
       { path: 'account', element: <Account /> },
       // v0.4.10: explicit 403 page for admin-only routes a regular user

@@ -10,6 +10,7 @@ pub mod notify;
 pub mod password;
 pub mod profiles;
 pub mod rules;
+pub mod security;
 pub mod site;
 pub mod traffic;
 pub mod users;

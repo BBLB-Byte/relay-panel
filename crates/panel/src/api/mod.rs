@@ -16,6 +16,7 @@ pub mod node;
 pub mod notify;
 pub mod panel_update;
 pub mod restart;
+pub mod security;
 pub mod security_headers;
 pub mod site;
 pub mod stats;
@@ -59,6 +60,43 @@ pub fn routes() -> Router<AppState> {
         .route("/user/password", axum::routing::put(admin::change_password))
         // Any authenticated user can read their own account info (no password).
         .route("/user/me", axum::routing::get(admin::get_me))
+        // Admin security extensions: TOTP, login IP allowlist, API tokens and sessions.
+        .route(
+            "/admin/security",
+            axum::routing::get(security::get_security),
+        )
+        .route(
+            "/admin/security/totp/setup",
+            axum::routing::post(security::totp_setup),
+        )
+        .route(
+            "/admin/security/totp/enable",
+            axum::routing::post(security::totp_enable),
+        )
+        .route(
+            "/admin/security/totp/disable",
+            axum::routing::post(security::totp_disable),
+        )
+        .route(
+            "/admin/security/ip-allowlist",
+            axum::routing::put(security::update_ip_allowlist),
+        )
+        .route(
+            "/admin/security/api-tokens",
+            axum::routing::post(security::create_api_token),
+        )
+        .route(
+            "/admin/security/api-tokens/{id}",
+            axum::routing::delete(security::revoke_api_token),
+        )
+        .route(
+            "/admin/security/sessions/revoke-all",
+            axum::routing::post(security::revoke_all_sessions),
+        )
+        .route(
+            "/admin/security/sessions/{id}",
+            axum::routing::delete(security::revoke_session),
+        )
         // v0.4.10: rules are now owner-scoped and usable by any authenticated
         // user (the handler folds the caller's ResourceScope into every query).
         // Moved out of /admin/* — the path no longer implies an admin guard.

@@ -3,6 +3,7 @@ use crate::api::auth_throttle::{
 };
 use crate::api::AppState;
 use crate::service::password::verify_password;
+use crate::service::security as sec;
 use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::{Extension, Json};
@@ -45,6 +46,9 @@ fn invalid_credentials() -> ApiResponse<LoginResponse> {
 struct Claims {
     sub: i64, // user id
     admin: bool,
+    /// Login-session id (empty on legacy tokens issued before session tracking).
+    #[serde(default)]
+    sid: String,
     // v0.4.10 PR4: session-version counter copied from users.token_version at
     // sign time. The auth middleware rejects a token whose token_version != the
     // current DB value, so bumping the DB column instantly revokes this token.
@@ -77,7 +81,17 @@ pub async fn login(
     {
         return Json(invalid_credentials());
     }
-    if let Some(ip) = client_ip(peer.map(|Extension(ConnectInfo(a))| a), &headers) {
+    let peer_addr = peer.map(|Extension(ConnectInfo(a))| a);
+    let request_ip = client_ip(peer_addr, &headers);
+    let allowlist = sec::load_ip_allowlist(state.db.as_ref()).await;
+    if !sec::ip_allowed(request_ip, &allowlist) {
+        return Json(ApiResponse {
+            code: 403,
+            message: "当前 IP 不在登录白名单中".into(),
+            data: None,
+        });
+    }
+    if let Some(ip) = request_ip {
         if IP_LIMITER.hit(&ip) {
             return Json(too_many());
         }
@@ -110,10 +124,40 @@ pub async fn login(
 
     if verified {
         if let Some(user) = user {
+            let totp = sec::load_totp(state.db.as_ref()).await;
+            if totp.enabled && !totp.secret.is_empty() {
+                let code = req.totp_code.as_deref().unwrap_or("").trim();
+                if code.is_empty() {
+                    return Json(ApiResponse {
+                        code: 428,
+                        message: "请输入两步验证码".into(),
+                        data: None,
+                    });
+                }
+                if !sec::verify_totp(&totp.secret, code, chrono::Utc::now().timestamp()) {
+                    return Json(ApiResponse {
+                        code: 428,
+                        message: "两步验证码错误".into(),
+                        data: None,
+                    });
+                }
+            }
             USERNAME_LIMITER.clear(&req.username);
+            let user_agent = headers
+                .get("user-agent")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("");
+            let sid = match sec::record_session(state.db.as_ref(), request_ip, user_agent).await {
+                Ok(id) => id,
+                Err(e) => {
+                    tracing::warn!("login: could not record session: {e}");
+                    String::new()
+                }
+            };
             let claims = Claims {
                 sub: user.id,
                 admin: user.admin,
+                sid,
                 token_version: user.token_version,
                 exp: chrono::Utc::now().timestamp_millis() as usize / 1000 + 86400,
             };
@@ -138,6 +182,7 @@ pub async fn login(
 pub async fn status(State(state): State<AppState>) -> Json<ApiResponse<AuthStatus>> {
     Json(ApiResponse::success(AuthStatus {
         default_password_change_required: default_password_change_required(state.db.as_ref()).await,
+        totp_enabled: sec::totp_enabled(state.db.as_ref()).await,
     }))
 }
 

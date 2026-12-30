@@ -1,4 +1,5 @@
 use crate::api::AppState;
+use crate::service::security as sec;
 use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use axum::http::{Method, StatusCode};
@@ -11,6 +12,9 @@ use serde::{Deserialize, Serialize};
 pub struct Claims {
     pub sub: i64,
     pub admin: bool,
+    /// Login-session id (empty on legacy tokens issued before session tracking).
+    #[serde(default)]
+    pub sid: String,
     // v0.4.10 PR4: session-version. Must match users.token_version or the token
     // is rejected (revoked by a password change / admin reset / ban). Kept in
     // sync manually with the signing-side Claims in auth.rs.
@@ -96,6 +100,36 @@ async fn extract_auth_user(parts: &mut Parts, state: &AppState) -> Result<AuthUs
         .strip_prefix("Bearer ")
         .ok_or(AuthError::Unauthorized)?;
 
+    // API tokens are opaque `rp_...` values stored (hashed) in KVS. They are
+    // accepted only for an existing, non-banned admin account.
+    if token.starts_with("rp_") {
+        let Some(record) = sec::find_api_token(state.db.as_ref(), token).await else {
+            return Err(AuthError::Unauthorized);
+        };
+        sec::touch_api_token(state.db.as_ref(), &record.id).await;
+        let ip = sec::client_ip(&parts.headers, &parts.extensions);
+        let allowlist = sec::load_ip_allowlist(state.db.as_ref()).await;
+        if !sec::ip_allowed(ip, &allowlist) {
+            return Err(AuthError::Unauthorized);
+        }
+        let (banned, _version, _must_change, admin) =
+            match state.db.find_auth_state_by_id(record.user_id).await {
+                Ok(Some(v)) => v,
+                Ok(None) => return Err(AuthError::Unauthorized),
+                Err(e) => {
+                    tracing::error!("api token auth db lookup failed: {}", e);
+                    return Err(AuthError::Db);
+                }
+            };
+        if banned || !admin {
+            return Err(AuthError::Unauthorized);
+        }
+        return Ok(AuthUser {
+            user_id: record.user_id,
+            admin: true,
+        });
+    }
+
     let token_data = decode::<Claims>(
         token,
         &DecodingKey::from_secret(state.config.jwt_secret.as_bytes()),
@@ -133,6 +167,18 @@ async fn extract_auth_user(parts: &mut Parts, state: &AppState) -> Result<AuthUs
     if token_data.claims.token_version != db_token_version {
         // Token issued before a version bump → revoked. 401 so the frontend
         // forces a fresh login.
+        return Err(AuthError::Unauthorized);
+    }
+
+    // Revoking a single login session takes effect on the next request.
+    if !sec::session_active(state.db.as_ref(), &token_data.claims.sid).await {
+        return Err(AuthError::Unauthorized);
+    }
+
+    // IP allowlist applies to already-issued JWTs too, not just fresh logins.
+    let ip = sec::client_ip(&parts.headers, &parts.extensions);
+    let allowlist = sec::load_ip_allowlist(state.db.as_ref()).await;
+    if !sec::ip_allowed(ip, &allowlist) {
         return Err(AuthError::Unauthorized);
     }
 

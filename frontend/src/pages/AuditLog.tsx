@@ -32,6 +32,13 @@ const ACTIONS = [
   'update_site_settings',
   'update_latency_config',
   'clear_latency_history',
+  'enable_totp',
+  'disable_totp',
+  'update_ip_allowlist',
+  'create_api_token',
+  'revoke_api_token',
+  'revoke_session',
+  'revoke_all_sessions',
 ] as const;
 
 /** Actions that destroy something get a red tag, so a delete stands out when
@@ -45,6 +52,9 @@ const DESTRUCTIVE = new Set<string>([
   'rotate_group_token',
   'reset_password',
   'reset_traffic',
+  'revoke_api_token',
+  'revoke_session',
+  'revoke_all_sessions',
 ]);
 
 const PAGE_SIZE = 20;

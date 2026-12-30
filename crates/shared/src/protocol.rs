@@ -35,6 +35,9 @@ pub const CONFIG_PROTOCOL_VERSION: u32 = 4;
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    /// Optional TOTP code when two-factor authentication is enabled.
+    #[serde(default)]
+    pub totp_code: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -48,6 +51,9 @@ pub struct LoginResponse {
 pub struct AuthStatus {
     /// Whether the default admin account still has must_change_password set.
     pub default_password_change_required: bool,
+    /// Whether the admin account has TOTP two-factor authentication enabled.
+    #[serde(default)]
+    pub totp_enabled: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

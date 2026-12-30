@@ -28,4 +28,15 @@ describe('Login', () => {
     expect(screen.queryByRole('link', { name: /register|create account|注册/i })).toBeNull();
     expect(screen.getByRole('button', { name: 'login' })).toBeInTheDocument();
   });
+
+  it('shows the TOTP field when two-factor authentication is enabled', async () => {
+    mockGet.mockResolvedValue({
+      code: 0,
+      message: 'ok',
+      data: { default_password_change_required: false, totp_enabled: true },
+    });
+    render(<MemoryRouter><Login /></MemoryRouter>);
+    await waitFor(() => expect(mockGet).toHaveBeenCalledWith('/auth/status'));
+    expect(await screen.findByLabelText('totpCode')).toBeInTheDocument();
+  });
 });

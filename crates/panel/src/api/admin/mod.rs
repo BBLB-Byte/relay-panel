@@ -2209,6 +2209,7 @@ mod tests {
             Json(LoginRequest {
                 username: "never-tried-before".into(),
                 password: "whatever1".into(),
+                totp_code: None,
             }),
         )
         .await;
@@ -2237,7 +2238,11 @@ mod tests {
                 State(state.clone()),
                 None,
                 HeaderMap::new(),
-                Json(LoginRequest { username, password }),
+                Json(LoginRequest {
+                    username,
+                    password,
+                    totp_code: None,
+                }),
             )
             .await;
             assert_eq!(resp.code, 401, "{}", resp.message);
@@ -2694,6 +2699,7 @@ mod tests {
             &Claims {
                 sub,
                 admin,
+                sid: String::new(),
                 token_version,
                 exp: chrono::Utc::now().timestamp() as usize + 3600,
             },
@@ -2758,6 +2764,7 @@ mod tests {
         let claims = crate::api::middleware::Claims {
             sub: user_id,
             admin,
+            sid: String::new(),
             token_version: 0,
             exp: chrono::Utc::now().timestamp() as usize + 3600,
         };
