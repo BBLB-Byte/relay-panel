@@ -2,6 +2,19 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-31：统一告警中心与告警策略（面板 v1.6.0）
+
+- 新增 `service::alert_center`（每 30 秒扫描一次，面板启动时与 node_watch / daily_traffic 一起启动），把此前不会走通知的事件接入 Telegram：健康检查连续失败达到阈值、节点级流量控制超限、节点资源阈值（CPU / 内存 / 连接数，可开关）。
+- 告警降噪策略写入 `NotifyConfig` 并在「通知设置 → 告警策略」卡片中配置：
+  - `min_alert_level` 最低通知级别（info < warning < critical）；
+  - `alert_silence_minutes` 告警静默窗口（同一告警键在窗口内不重复发送，防抖动刷屏）；
+  - `alert_maintenance_until` 维护窗口截止时间（RFC3339；窗口内不发送新的故障告警，恢复通知照发）；
+  - `repeat_alert_minutes` 持续告警的重复提醒间隔（0 = 只发一次）；
+  - `notify_health_failure` / `notify_traffic_limit` / `notify_resource` 三个事件开关；恢复通知沿用 `notify_recovery`。
+- 告警状态机 `decide()` 为纯函数并有 6 个单元测试覆盖：首次告警、持续不重复、重复间隔、静默窗口、维护窗口（恢复仍发）、最低级别过滤。
+- 通知历史新增事件类型：健康检查失败（`health_failure`）、节点流量超限（`traffic_limit`）、资源预警（`resource_warning`），恢复统一记为 `recovery`；前端通知设置补充对应中文标签与新表单字段。
+- 面板版本更新为 `1.6.0`（`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`docker-compose.release.yaml`、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`）；节点保持 `node-v1.5.1`。
+
 ## 2026-12-31：修复与节点名称（面板 v1.5.1 / 节点 node-v1.5.1）
 
 - 修复 1.5.0 流量控制用量显示为 0：面板 `report_status` 手写状态 JSON 时遗漏了 `quota_used_bytes / quota_period_key / quota_limit_bytes / quota_over_limit` 四个字段，现已写入，`/traffic-control` 的节点已用流量与超额标记正常显示。

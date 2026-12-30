@@ -83,6 +83,35 @@ pub struct NotifyConfig {
     /// day boundary). Default 8 = UTC+8 (Beijing time). Clamped to -12..=14.
     pub daily_traffic_utc_offset: i64,
 
+    // ── v1.6.0 告警中心 ──
+    /// 健康检查连续失败达到阈值时通知。
+    #[serde(default = "default_true")]
+    pub notify_health_failure: bool,
+    /// 节点流量超过节点级流量控制上限时通知。
+    #[serde(default = "default_true")]
+    pub notify_traffic_limit: bool,
+    /// 资源阈值预警（CPU / 内存 / 连接数）。
+    #[serde(default)]
+    pub notify_resource: bool,
+    /// CPU 预警阈值（百分比，0 = 关闭该子项）。默认 90。
+    #[serde(default = "default_resource_cpu")]
+    pub resource_cpu_percent: f64,
+    /// 内存预警阈值（百分比，0 = 关闭该子项）。默认 90。
+    #[serde(default = "default_resource_mem")]
+    pub resource_mem_percent: f64,
+    /// 连接数预警阈值（0 = 关闭该子项）。
+    #[serde(default)]
+    pub resource_connections: u32,
+    /// 同一告警两次通知的最短间隔分钟数（0 = 只在状态变化时通知一次）。
+    #[serde(default)]
+    pub alert_silence_minutes: i64,
+    /// 维护窗口截止时间（RFC3339，空 = 无）。窗口内不发送新的故障告警，恢复通知仍发。
+    #[serde(default)]
+    pub alert_maintenance_until: String,
+    /// 最低通知级别：info / warning / critical。
+    #[serde(default = "default_min_alert_level")]
+    pub min_alert_level: String,
+
     // ── Telegram ──
     pub telegram_enabled: bool,
     pub telegram_bot_token: String,
@@ -91,6 +120,22 @@ pub struct NotifyConfig {
 
 fn default_notify_offline() -> bool {
     true
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_resource_cpu() -> f64 {
+    90.0
+}
+
+fn default_resource_mem() -> f64 {
+    90.0
+}
+
+fn default_min_alert_level() -> String {
+    "info".into()
 }
 
 impl Default for NotifyConfig {
@@ -104,6 +149,15 @@ impl Default for NotifyConfig {
             repeat_alert_minutes: 0,
             notify_daily_traffic: false,
             daily_traffic_utc_offset: DEFAULT_DAILY_TRAFFIC_UTC_OFFSET,
+            notify_health_failure: true,
+            notify_traffic_limit: true,
+            notify_resource: false,
+            resource_cpu_percent: 90.0,
+            resource_mem_percent: 90.0,
+            resource_connections: 0,
+            alert_silence_minutes: 0,
+            alert_maintenance_until: String::new(),
+            min_alert_level: "info".into(),
             telegram_enabled: false,
             telegram_bot_token: String::new(),
             telegram_chat_id: String::new(),
@@ -127,6 +181,21 @@ impl NotifyConfig {
         {
             cfg.daily_traffic_utc_offset = DEFAULT_DAILY_TRAFFIC_UTC_OFFSET;
         }
+        // v1.6.0: keep the alert-policy fields sane.
+        if !cfg.resource_cpu_percent.is_finite() {
+            cfg.resource_cpu_percent = 90.0;
+        }
+        cfg.resource_cpu_percent = cfg.resource_cpu_percent.clamp(0.0, 100.0);
+        if !cfg.resource_mem_percent.is_finite() {
+            cfg.resource_mem_percent = 90.0;
+        }
+        cfg.resource_mem_percent = cfg.resource_mem_percent.clamp(0.0, 100.0);
+        cfg.alert_silence_minutes = cfg.alert_silence_minutes.max(0);
+        cfg.min_alert_level = match cfg.min_alert_level.trim().to_ascii_lowercase().as_str() {
+            "warning" => "warning".into(),
+            "critical" => "critical".into(),
+            _ => "info".into(),
+        };
         cfg
     }
 
@@ -153,6 +222,15 @@ pub struct NotifyConfigPublic {
     pub repeat_alert_minutes: i64,
     pub notify_daily_traffic: bool,
     pub daily_traffic_utc_offset: i64,
+    pub notify_health_failure: bool,
+    pub notify_traffic_limit: bool,
+    pub notify_resource: bool,
+    pub resource_cpu_percent: f64,
+    pub resource_mem_percent: f64,
+    pub resource_connections: u32,
+    pub alert_silence_minutes: i64,
+    pub alert_maintenance_until: String,
+    pub min_alert_level: String,
     pub telegram_enabled: bool,
     pub telegram_chat_id: String,
     /// True when a token is stored. The token itself is never sent.
@@ -172,6 +250,15 @@ impl From<&NotifyConfig> for NotifyConfigPublic {
             daily_traffic_utc_offset: c
                 .daily_traffic_utc_offset
                 .clamp(MIN_DAILY_TRAFFIC_UTC_OFFSET, MAX_DAILY_TRAFFIC_UTC_OFFSET),
+            notify_health_failure: c.notify_health_failure,
+            notify_traffic_limit: c.notify_traffic_limit,
+            notify_resource: c.notify_resource,
+            resource_cpu_percent: c.resource_cpu_percent.clamp(0.0, 100.0),
+            resource_mem_percent: c.resource_mem_percent.clamp(0.0, 100.0),
+            resource_connections: c.resource_connections,
+            alert_silence_minutes: c.alert_silence_minutes.max(0),
+            alert_maintenance_until: c.alert_maintenance_until.clone(),
+            min_alert_level: c.min_alert_level.clone(),
             telegram_enabled: c.telegram_enabled,
             telegram_chat_id: c.telegram_chat_id.clone(),
             telegram_bot_token_set: !c.telegram_bot_token.is_empty(),

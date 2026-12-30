@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Col, Empty, Form, Input, InputNumber, message, Row, Space, Spin, Switch, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Col, Empty, Form, Input, InputNumber, message, Row, Select, Space, Spin, Switch, Table, Tag, Typography } from 'antd';
 import { SendOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
@@ -35,6 +35,9 @@ const eventKey = {
   recovery: 'notifyEventRecovery',
   version_outdated: 'notifyEventVersionOutdated',
   daily_traffic: 'notifyEventDailyTraffic',
+  health_failure: 'notifyEventHealthFailure',
+  traffic_limit: 'notifyEventTrafficLimit',
+  resource_warning: 'notifyEventResourceWarning',
   test: 'notifyEventTest',
 } as const;
 
@@ -174,6 +177,44 @@ export default function NotifySettings() {
               </Col>
             </Row>
             {globallyEnabled && !telegramEnabled && <Alert type="warning" showIcon message={t('notifyNoChannelsHint')} style={{ marginTop: 8 }} />}
+          </Card>
+
+          <Card size="small" title={t('alertPolicy')} style={{ marginBottom: 16 }}>
+            <Alert type="info" showIcon style={{ marginBottom: 12 }} message={t('alertPolicyIntro')} />
+            <Row gutter={24}>
+              <Col xs={24} lg={12}>
+                <SwitchRow name="notify_health_failure" label={t('notifyHealthFailure')} hint={t('notifyHealthFailureHint')} />
+                <SwitchRow name="notify_traffic_limit" label={t('notifyTrafficLimit')} hint={t('notifyTrafficLimitHint')} />
+                <SwitchRow name="notify_resource" label={t('notifyResource')} hint={t('notifyResourceHint')} />
+                <Form.Item name="min_alert_level" label={t('alertMinLevel')} extra={t('alertMinLevelHint')}>
+                  <Select
+                    style={{ width: 180 }}
+                    options={[
+                      { value: 'info', label: t('alertLevelInfo') },
+                      { value: 'warning', label: t('alertLevelWarning') },
+                      { value: 'critical', label: t('alertLevelCritical') },
+                    ]}
+                  />
+                </Form.Item>
+              </Col>
+              <Col xs={24} lg={12}>
+                <Form.Item name="resource_cpu_percent" label={t('resourceCpuPercent')} extra={t('resourceThresholdHint')}>
+                  <InputNumber min={0} max={100} style={{ width: 180 }} addonAfter="%" />
+                </Form.Item>
+                <Form.Item name="resource_mem_percent" label={t('resourceMemPercent')} extra={t('resourceThresholdHint')}>
+                  <InputNumber min={0} max={100} style={{ width: 180 }} addonAfter="%" />
+                </Form.Item>
+                <Form.Item name="resource_connections" label={t('resourceConnections')} extra={t('resourceConnectionsHint')}>
+                  <InputNumber min={0} style={{ width: 180 }} />
+                </Form.Item>
+                <Form.Item name="alert_silence_minutes" label={t('alertSilence')} extra={t('alertSilenceHint')}>
+                  <InputNumber min={0} style={{ width: 180 }} addonAfter={t('minutes')} />
+                </Form.Item>
+                <Form.Item name="alert_maintenance_until" label={t('alertMaintenance')} extra={t('alertMaintenanceHint')}>
+                  <Input placeholder="2026-12-31T23:00:00+08:00" allowClear />
+                </Form.Item>
+              </Col>
+            </Row>
           </Card>
 
           <Card size="small" title={t('notificationChannels')} style={{ marginBottom: 16 }}>

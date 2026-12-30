@@ -97,6 +97,25 @@ pub struct UpdateNotifyRequest {
     pub telegram_bot_token: Option<String>,
     #[serde(default)]
     pub clear_telegram_bot_token: bool,
+    // v1.6.0 告警中心：可选字段，缺省时保留已存值（兼容旧前端）。
+    #[serde(default)]
+    pub notify_health_failure: Option<bool>,
+    #[serde(default)]
+    pub notify_traffic_limit: Option<bool>,
+    #[serde(default)]
+    pub notify_resource: Option<bool>,
+    #[serde(default)]
+    pub resource_cpu_percent: Option<f64>,
+    #[serde(default)]
+    pub resource_mem_percent: Option<f64>,
+    #[serde(default)]
+    pub resource_connections: Option<u32>,
+    #[serde(default)]
+    pub alert_silence_minutes: Option<i64>,
+    #[serde(default)]
+    pub alert_maintenance_until: Option<String>,
+    #[serde(default)]
+    pub min_alert_level: Option<String>,
 }
 
 /// PUT /api/v1/admin/settings/notify
@@ -147,6 +166,44 @@ pub async fn update_notify_settings(
         return Json(err(400, "启用 Telegram 需要填写 Bot Token 和 Chat ID"));
     }
 
+    // v1.6.0 告警中心字段：缺省回落已存值并校验范围。
+    let resource_cpu_percent = req
+        .resource_cpu_percent
+        .unwrap_or(existing.resource_cpu_percent);
+    let resource_mem_percent = req
+        .resource_mem_percent
+        .unwrap_or(existing.resource_mem_percent);
+    if !(0.0..=100.0).contains(&resource_cpu_percent)
+        || !(0.0..=100.0).contains(&resource_mem_percent)
+    {
+        return Json(err(400, "资源预警阈值必须在 0 到 100 之间（0 表示关闭）"));
+    }
+    let alert_silence_minutes = req
+        .alert_silence_minutes
+        .unwrap_or(existing.alert_silence_minutes);
+    if alert_silence_minutes < 0 {
+        return Json(err(400, "告警静默时间不能小于 0 分钟"));
+    }
+    let alert_maintenance_until = req
+        .alert_maintenance_until
+        .map(|v| v.trim().to_string())
+        .unwrap_or_else(|| existing.alert_maintenance_until.clone());
+    if !alert_maintenance_until.is_empty()
+        && chrono::DateTime::parse_from_rfc3339(&alert_maintenance_until).is_err()
+    {
+        return Json(err(
+            400,
+            "维护窗口截止时间必须是 RFC3339 格式（例如 2026-12-31T23:00:00+08:00），留空表示关闭",
+        ));
+    }
+    let min_alert_level = req
+        .min_alert_level
+        .map(|v| v.trim().to_ascii_lowercase())
+        .unwrap_or_else(|| existing.min_alert_level.clone());
+    if !matches!(min_alert_level.as_str(), "info" | "warning" | "critical") {
+        return Json(err(400, "最低通知级别只能是 info / warning / critical"));
+    }
+
     let cfg = NotifyConfig {
         enabled: req.enabled,
         notify_offline: req.notify_offline,
@@ -156,6 +213,21 @@ pub async fn update_notify_settings(
         repeat_alert_minutes: req.repeat_alert_minutes,
         notify_daily_traffic: req.notify_daily_traffic,
         daily_traffic_utc_offset,
+        notify_health_failure: req
+            .notify_health_failure
+            .unwrap_or(existing.notify_health_failure),
+        notify_traffic_limit: req
+            .notify_traffic_limit
+            .unwrap_or(existing.notify_traffic_limit),
+        notify_resource: req.notify_resource.unwrap_or(existing.notify_resource),
+        resource_cpu_percent,
+        resource_mem_percent,
+        resource_connections: req
+            .resource_connections
+            .unwrap_or(existing.resource_connections),
+        alert_silence_minutes,
+        alert_maintenance_until,
+        min_alert_level,
         telegram_enabled: req.telegram_enabled,
         telegram_bot_token,
         telegram_chat_id: req.telegram_chat_id.trim().to_string(),

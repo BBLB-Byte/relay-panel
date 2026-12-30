@@ -1,3 +1,4 @@
+pub mod alert_center;
 pub mod audit;
 pub mod auto_restart;
 pub mod config_backup;

@@ -10,6 +10,35 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-31
+
+Panel only: nodes stay on node-v1.5.1. Config protocol and database unchanged.
+
+### Added
+
+- **Unified alert center** (`service::alert_center`, ticks every 30 s) now sends
+  notifications for events that previously never reached Telegram:
+  - **health-check failures**: a target whose `consecutive_failures` reaches its
+    configured `failure_threshold` (recovery when it succeeds again);
+  - **node traffic quota over-limit**: any node whose local traffic-control
+    usage reports `quota_over_limit` (recovery when the period rolls over or the
+    cap is raised);
+  - **resource thresholds** (opt-in): node CPU %, memory %, connection count.
+- **Noise-control policy** on the notification settings page (new 「告警策略」 card):
+  - minimum notification level (`info` < `warning` < `critical`);
+  - silence window (`alert_silence_minutes`): the same alert key — health target,
+    node quota, node CPU/memory/connections — is not re-sent inside the window;
+  - maintenance window (`alert_maintenance_until`, RFC3339): new failure alerts
+    are suppressed until then, recovery notices still go out;
+  - repeat interval (`repeat_alert_minutes`) for ongoing alerts (0 = once);
+  - toggles to route health-check failures / traffic-limit / resource alerts
+    through Telegram; recovery notices obey the existing 「恢复通知」 switch.
+- `NotifyConfig` / `NotifyConfigPublic` / `Put /api/v1/admin/settings/notify`
+  gained the new fields (all optional on PUT, falling back to stored values, so
+  older clients keep working); notification history gains the event names
+  「健康检查失败」「节点流量超限」「资源预警」.
+
+
 ## [1.5.1] - 2026-12-31
 
 Released with node-v1.5.1.

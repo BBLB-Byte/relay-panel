@@ -145,6 +145,16 @@ export interface NotifyConfigPublic {
   notify_daily_traffic: boolean;
   /** 报表「0 点」的时区：UTC 偏移小时数，默认 8（北京时间）。 */
   daily_traffic_utc_offset: number;
+  /** v1.6.0 告警中心 */
+  notify_health_failure: boolean;
+  notify_traffic_limit: boolean;
+  notify_resource: boolean;
+  resource_cpu_percent: number;
+  resource_mem_percent: number;
+  resource_connections: number;
+  alert_silence_minutes: number;
+  alert_maintenance_until: string;
+  min_alert_level: 'info' | 'warning' | 'critical' | string;
   telegram_enabled: boolean;
   telegram_chat_id: string;
   telegram_bot_token_set: boolean;
