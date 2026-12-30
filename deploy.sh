@@ -407,8 +407,8 @@ port_in_use() {
 # interactive menu (or direct default when there is no terminal).
 #
 # Modes:
-#   direct         — panel publishes 0.0.0.0:18888 (public, default)
-#   reverse-proxy  — panel binds 127.0.0.1:18888 by default (same-host proxy)
+#   direct         — panel publishes 0.0.0.0:9851 (public, default)
+#   reverse-proxy  — panel binds 127.0.0.1:9851 by default (same-host proxy)
 #   caddy          — Compose Caddy handles TLS on 80/443, panel localhost only
 #
 # Resolution precedence:
@@ -498,7 +498,7 @@ else
     if [ -t 0 ]; then
         echo ""
         info "Web access mode"
-        echo "  1) Direct (default) — panel port 18888 open to the network"
+        echo "  1) Direct (default) — panel port 9851 open to the network"
         echo "  2) Reverse proxy — panel on localhost only, Nginx/Caddy in front"
         echo "  3) Caddy — Compose-managed Caddy with auto-TLS + custom domain"
         echo ""
@@ -526,7 +526,7 @@ else
             fi
             if [ "${REVERSE_PROXY_EXTERNAL:-0}" = "1" ]; then
                 warn "Separate-server reverse proxy selected: panel port will be"
-                warn "published on 0.0.0.0:18888. Restrict access with a firewall"
+                warn "published on 0.0.0.0:9851. Restrict access with a firewall"
                 warn "(ufw / iptables) so only the proxy can reach the panel."
             fi
         fi
@@ -631,8 +631,8 @@ fi
 
 # Set the panel port binding based on web mode.
 case "${RELAYPANEL_WEB_MODE}:${REVERSE_PROXY_EXTERNAL:-0}" in
-    reverse-proxy:1|direct:*) RELAYPANEL_PANEL_PORT_BINDING="0.0.0.0:18888" ;;
-    *)                         RELAYPANEL_PANEL_PORT_BINDING="127.0.0.1:18888" ;;
+    reverse-proxy:1|direct:*) RELAYPANEL_PANEL_PORT_BINDING="0.0.0.0:9851" ;;
+    *)                         RELAYPANEL_PANEL_PORT_BINDING="127.0.0.1:9851" ;;
 esac
 export RELAYPANEL_PANEL_PORT_BINDING
 export RELAYPANEL_DOMAIN
@@ -648,16 +648,16 @@ export CADDY_ACME_EMAIL_DIRECTIVE
 _port_check_ok=1
 case "$RELAYPANEL_WEB_MODE" in
     direct|reverse-proxy)
-        if port_in_use 18888; then
+        if port_in_use 9851; then
             _rc=0
         else
             _rc=$?
         fi
         if [ "$_rc" -eq 0 ]; then
-            warn "Port 18888 is already in use. The panel may fail to bind."
+            warn "Port 9851 is already in use. The panel may fail to bind."
             _port_check_ok=0
         elif [ "$_rc" -eq 2 ]; then
-            warn "Cannot check port 18888 (no ss/lsof/netstat). Skipping port pre-flight."
+            warn "Cannot check port 9851 (no ss/lsof/netstat). Skipping port pre-flight."
         fi
         ;;
     caddy)
@@ -674,13 +674,13 @@ case "$RELAYPANEL_WEB_MODE" in
                 break
             fi
         done
-        if port_in_use 18888; then
+        if port_in_use 9851; then
             _rc=0
         else
             _rc=$?
         fi
         if [ "$_rc" -eq 0 ]; then
-            warn "Port 18888 is already in use. The panel may fail to bind."
+            warn "Port 9851 is already in use. The panel may fail to bind."
             _port_check_ok=0
         fi
         ;;
@@ -806,12 +806,12 @@ fi
 # a normal condition for an upgrade — it must NOT fail the deploy.
 # (Regression: v0.2.x made the admin/admin123 login a hard FAIL, so every
 # upgrade on a deployment that had changed its password reported FAIL even
-# though the panel was running fine on :18888.)
+# though the panel was running fine on :9851.)
 
 info "Waiting for panel to become reachable ..."
 for i in $(seq 1 30); do
-    if curl -sf http://127.0.0.1:18888/ >/dev/null 2>&1; then
-        info "Panel HTTP reachable on :18888"
+    if curl -sf http://127.0.0.1:9851/ >/dev/null 2>&1; then
+        info "Panel HTTP reachable on :9851"
         break
     fi
     sleep 2
@@ -822,7 +822,7 @@ done
 
 # Health check: GET /api/v1/health (unauthenticated, returns JSON status+version).
 #
-# This is a REAL check, not a "did something answer on :18888" check. The old
+# This is a REAL check, not a "did something answer on :9851" check. The old
 # code hit /system/version (which is admin-gated) — the request fell through to
 # the SPA fallback and returned index.html, so curl saw a 200 with an HTML body
 # and wrongly printed "Panel health OK: <!doctype html>...".
@@ -836,7 +836,7 @@ done
 info "Verifying panel health (GET /api/v1/health) ..."
 health_code=$(curl -s -o /tmp/rp-health-body -w '%{http_code}' \
     -D /tmp/rp-health-headers \
-    http://127.0.0.1:18888/api/v1/health 2>/dev/null || echo '000')
+    http://127.0.0.1:9851/api/v1/health 2>/dev/null || echo '000')
 health_body=$(cat /tmp/rp-health-body 2>/dev/null || true)
 health_ct=$(grep -i '^content-type:' /tmp/rp-health-headers 2>/dev/null || true)
 rm -f /tmp/rp-health-body /tmp/rp-health-headers
@@ -897,11 +897,11 @@ case "$RELAYPANEL_WEB_MODE" in
         if [ -n "${PUBLIC_PANEL_URL:-}" ]; then
             echo "  URL:     ${PUBLIC_PANEL_URL}"
         else
-            echo "  URL:     http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):18888 (via reverse proxy)"
+            echo "  URL:     http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):9851 (via reverse proxy)"
         fi
         ;;
     *)
-        echo "  URL:     http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):18888"
+        echo "  URL:     http://$(hostname -I 2>/dev/null | awk '{print $1}' || echo 'server-ip'):9851"
         ;;
 esac
 echo "  DB:      ${RELAYPANEL_DB_MODE:-sqlite}"

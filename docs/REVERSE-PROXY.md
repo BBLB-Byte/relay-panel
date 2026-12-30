@@ -1,7 +1,7 @@
 # Reverse Proxy Guide
 
 RelayPanel serves a web UI + REST API + WebSocket endpoint from a single HTTP
-port (`18888` by default). This guide covers putting the panel behind a reverse
+port (`9851` by default). This guide covers putting the panel behind a reverse
 proxy for TLS termination, custom domains, and production hardening.
 
 ---
@@ -12,7 +12,7 @@ proxy for TLS termination, custom domains, and production hardening.
 |---------------|---------------------|
 | Single server, no existing proxy, want auto-TLS | Use `RELAYPANEL_WEB_MODE=caddy` — Compose-managed Caddy handles everything. |
 | Already have Nginx/Caddy on the host | Use `RELAYPANEL_WEB_MODE=reverse-proxy` — panel binds localhost only, your proxy forwards. |
-| Firewall-restricted, no domain | Use `RELAYPANEL_WEB_MODE=direct` (default) — panel publishes `0.0.0.0:18888`. |
+| Firewall-restricted, no domain | Use `RELAYPANEL_WEB_MODE=direct` (default) — panel publishes `0.0.0.0:9851`. |
 
 ---
 
@@ -26,7 +26,7 @@ Install Command" button in **Device Groups** reads it from
 |-------------------|--------|
 | Empty / unset | Frontend falls back to `window.location.origin`. Nodes use whatever URL the admin's browser is on. |
 | `https://panel.example.com` | Nodes connect via `wss://panel.example.com/api/v1/node/ws`. Install command includes this URL. |
-| `http://203.0.113.10:18888` | Explicit IP:port. Nodes use `ws://...` (no TLS). |
+| `http://203.0.113.10:9851` | Explicit IP:port. Nodes use `ws://...` (no TLS). |
 
 **Rule of thumb:** set `PUBLIC_PANEL_URL` whenever the panel is behind a
 reverse proxy or domain. Otherwise nodes may get the wrong URL (e.g. the
@@ -39,7 +39,7 @@ admin's localhost address).
 ```nginx
 # WebSocket upgrade for node control channel
 location /api/v1/node/ws {
-    proxy_pass http://127.0.0.1:18888;
+    proxy_pass http://127.0.0.1:9851;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
@@ -51,7 +51,7 @@ location /api/v1/node/ws {
 
 # API + SPA
 location / {
-    proxy_pass http://127.0.0.1:18888;
+    proxy_pass http://127.0.0.1:9851;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -71,7 +71,7 @@ If you run Caddy on the host (not via the Compose profile):
 ```caddyfile
 panel.example.com {
     encode gzip zstd
-    reverse_proxy 127.0.0.1:18888
+    reverse_proxy 127.0.0.1:9851
 }
 ```
 
@@ -87,7 +87,7 @@ Set `RELAYPANEL_WEB_MODE=caddy` and `RELAYPANEL_DOMAIN=panel.example.com` in
 - Binds host ports `80` and `443`.
 - Reads `RELAYPANEL_DOMAIN` from the environment.
 - Auto-issues a Let's Encrypt certificate on first start.
-- Proxies to `panel:18888` on the Compose network.
+- Proxies to `panel:9851` on the Compose network.
 
 The `Caddyfile` is at the repo root and uses `{$RELAYPANEL_DOMAIN}` as the
 site address. You can customize it (e.g. add rate limiting, IP filtering)
@@ -128,7 +128,7 @@ If node logs show `websocket error` or keeps reconnecting:
 - [ ] Set a strong `admin` password — the first login forces a change from the
   initial password.
 - [ ] Set `PUBLIC_PANEL_URL` to the correct external URL.
-- [ ] Enable HTTPS (TLS) for the admin UI — never expose `:18888` directly to
+- [ ] Enable HTTPS (TLS) for the admin UI — never expose `:9851` directly to
   the internet without TLS.
 - [ ] Restrict the panel port with a firewall (only allow your IP or the
   reverse proxy's IP).
@@ -143,7 +143,7 @@ If node logs show `websocket error` or keeps reconnecting:
 ```env
 RELAYPANEL_WEB_MODE=reverse-proxy
 PUBLIC_PANEL_URL=https://panel.example.com
-# panel binds 127.0.0.1:18888
+# panel binds 127.0.0.1:9851
 ```
 
 If Nginx/Caddy runs on another server, it cannot reach `127.0.0.1` on the
@@ -153,10 +153,10 @@ panel host. In that case explicitly opt into the separate-host layout:
 RELAYPANEL_WEB_MODE=reverse-proxy
 REVERSE_PROXY_EXTERNAL=1
 PUBLIC_PANEL_URL=https://panel.example.com
-# panel binds 0.0.0.0:18888
+# panel binds 0.0.0.0:9851
 ```
 
-When using `REVERSE_PROXY_EXTERNAL=1`, restrict TCP/18888 with a firewall so
+When using `REVERSE_PROXY_EXTERNAL=1`, restrict TCP/9851 with a firewall so
 only the proxy host can reach the panel.
 
 ## Compose Caddy requirements

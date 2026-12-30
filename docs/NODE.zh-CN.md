@@ -154,7 +154,7 @@ systemctl status relay-node   # 应显示 active (running)
 
 | 变量 | 含义 | 默认值 |
 |------|------|--------|
-| `PANEL_URL` | 面板地址，如 `https://panel.example.com` | `http://127.0.0.1:18888` |
+| `PANEL_URL` | 面板地址，如 `https://panel.example.com` | `http://127.0.0.1:9851` |
 | `NODE_TOKEN` | 面板入口分组的 token | `default-token` |
 | `POLL_INTERVAL` | HTTP 轮询 / 状态上报间隔（秒） | `10` |
 | `PUBLIC_IP_CHECK_URL` | 检测节点公网出口 IP 用的地址 | `https://api.ipify.org` |

@@ -4,7 +4,7 @@
 # must be reachable from the internet).
 #
 # The domain is substituted from the environment at container start.
-# Caddy proxies to the panel service on the Compose network (panel:18888).
+# Caddy proxies to the panel service on the Compose network (panel:9851).
 
 {
     {$CADDY_ACME_EMAIL_DIRECTIVE}
@@ -16,5 +16,5 @@
     header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
     # API + SPA served by the panel container on the Compose network
-    reverse_proxy panel:18888
+    reverse_proxy panel:9851
 }

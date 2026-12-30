@@ -37,7 +37,7 @@ pub struct Config {
     pub jwt_secret: String,
     pub public_dir: String,
     /// The public-facing panel URL that nodes should connect to.
-    /// e.g. "http://203.0.113.10:18888" or "https://panel.example.com".
+    /// e.g. "http://203.0.113.10:9851" or "https://panel.example.com".
     /// If empty, the frontend falls back to window.location.origin.
     pub public_panel_url: String,
     /// Allowed CORS origins for the API. Comma-separated, e.g.
@@ -71,7 +71,7 @@ impl Config {
         let database_path = std::env::var("DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_PATH"))
             .unwrap_or_else(|_| "sqlite:data.db?mode=rwc".into());
-        let listen = std::env::var("LISTEN").unwrap_or_else(|_| "0.0.0.0:18888".into());
+        let listen = std::env::var("LISTEN").unwrap_or_else(|_| "0.0.0.0:9851".into());
         let key = std::env::var("PANEL_KEY").unwrap_or_else(|_| "default-key".into());
         let jwt_secret =
             std::env::var("JWT_SECRET").unwrap_or_else(|_| uuid::Uuid::new_v4().to_string());

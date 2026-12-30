@@ -2,6 +2,12 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：一键安装与默认端口调整
+
+- 完善 `install.sh` 一键安装脚本：要求 root 运行，自动安装依赖，克隆到 `/opt/relay-panel`，默认启用 `RELAYPANEL_BUILD_LOCAL=1` 本地源码构建并执行 `deploy.sh`。
+- README 增加一键安装命令、手动部署说明和默认访问地址。
+- 将面板默认端口由 `18888` 统一改为 `9851`，覆盖 Dockerfile、Compose、Caddy、后端配置、节点默认面板地址、前端开发代理、部署脚本、测试和文档。
+
 ## 2026-12-30：公开仓库、中文提交说明与 README 精简
 
 - 将仓库由 Private 调整为 Public。
@@ -71,7 +77,7 @@ bash scripts/release-check.sh panel 1.3.10
 bash scripts/release-check.sh node 1.3.6
 ```
 
-本次验证结果：前端类型检查、Lint、49 个测试文件共 754 项测试和生产构建全部通过；`release-check.sh panel 1.3.10` 与 `release-check.sh node 1.3.6` 均为 0 FAIL。
+本次验证结果：前端类型检查、Lint、49 个测试文件共 754 项测试和生产构建全部通过；Rust 格式检查、Clippy 和 workspace 测试全部通过；`release-check.sh panel 1.3.10` 与 `release-check.sh node 1.3.6` 均为 0 FAIL；Shell 语法及部署、更新、镜像、节点安装脚本测试全部通过。
 
 如修改了 Rust 代码，另外执行：
 

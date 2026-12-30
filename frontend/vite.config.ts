@@ -42,7 +42,7 @@ export default defineConfig({
     // the Rust backend without CORS friction.
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:18888',
+        target: 'http://127.0.0.1:9851',
         changeOrigin: true,
       },
     },

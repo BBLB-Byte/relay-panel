@@ -35,7 +35,17 @@
 - 可访问 GitHub 仓库 `BBLB-Byte/relay-panel`（公开仓库，可直接使用 HTTPS 克隆）
 - 首次部署需要 `sudo` 权限
 
-### 1. 部署面板
+### 一键安装（推荐）
+
+Debian / Ubuntu 服务器可直接执行：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
+```
+
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置、构建并启动面板。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
+
+### 手动部署面板
 
 仓库已公开，可直接克隆：
 
@@ -56,7 +66,7 @@ sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 docker compose logs panel
 ```
 
-访问 `http://<服务器IP>:18888`，使用 `admin` 登录并按提示修改密码。
+访问 `http://<服务器IP>:9851`，使用 `admin` 登录并按提示修改密码。
 
 如果之后忘记管理员密码：
 
@@ -64,7 +74,7 @@ docker compose logs panel
 docker compose exec panel relaypanel-entrypoint ./relay-panel reset-admin-password
 ```
 
-### 2. 接入转发节点
+### 接入转发节点
 
 1. 登录面板，进入 **设备分组** → **新建分组**，复制节点令牌。
 2. 在节点服务器上，可以先用本仓库直接构建：
@@ -128,7 +138,7 @@ sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ## 本地开发
 
 ```bash
-cargo build && cargo run -p relay-panel &   # API 运行在 :18888
+cargo build && cargo run -p relay-panel &   # API 运行在 :9851
 cd frontend && npm install && npm run dev   # UI 运行在 :5173
 cargo test --workspace                      # Rust 测试
 ```

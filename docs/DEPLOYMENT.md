@@ -10,34 +10,27 @@ only supported runtime.
 
 ---
 
-## Private repository deployment
+## 一键安装（推荐）
 
-The repository is currently private. Configure GitHub SSH access (or HTTPS
-credentials) on the server, clone your repository, and build locally:
+仓库现已公开，可直接执行一键安装脚本：
 
 ```bash
-git clone git@github.com:BBLB-Byte/relay-panel.git /opt/relay-panel
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
+```
+
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置，并默认启用本地源码构建（`RELAYPANEL_BUILD_LOCAL=1`）后运行 `deploy.sh`。默认访问端口为 `9851`；再次执行同一命令可更新。当前尚未发布 GHCR 镜像，因此默认使用源码构建。
+
+## 手动部署
+
+仓库已公开，可直接克隆后手动部署：
+
+```bash
+git clone https://github.com/BBLB-Byte/relay-panel.git /opt/relay-panel
 cd /opt/relay-panel
 sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ```
 
-`deploy.sh` installs Docker if needed, generates secrets, builds the images from
-the local checkout, and verifies the panel health endpoint.
-
-## Public one-line install
-
-After the repository is made public, the one-line installer can clone it into
-`/opt/relay-panel` and run `deploy.sh` automatically:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | bash
-```
-
-Run as root (default on most VPS / cloud servers). If logged in as a non-root
-user, prefix with `sudo`. Debian / Ubuntu only.
-The script refuses to overwrite a non-git directory at `/opt/relay-panel`.
-
----
+`deploy.sh` 会按需安装 Docker、生成密钥、构建镜像并检查面板健康接口。
 
 ## Prerequisites
 
@@ -60,12 +53,12 @@ Two ways to run the stack:
 
 | Mode | What it does | When to use |
 |------|-------------|-------------|
-| **Source build** | Builds images locally from source (`docker-compose.yaml`). | Private repository, development, offline servers, or custom modifications. |
+| **Source build** | Builds images locally from source (`docker-compose.yaml`). | Development, offline servers, custom modifications, or before GHCR images are published. |
 | **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Available after this repository publishes GHCR images. |
 
-`deploy.sh` picks the mode automatically:
-- Default → pre-built (`docker-compose.release.yaml`) when available
-- `RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh` → source build (`docker-compose.yaml`)
+`install.sh` 默认使用源码构建；手动运行 `deploy.sh` 时可用以下方式选择：
+- 默认 → 预构建镜像（`docker-compose.release.yaml`，需已有 GHCR 镜像）
+- `RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh` → 源码构建（`docker-compose.yaml`）
 
 ---
 
@@ -80,22 +73,20 @@ Go to Device Groups → Add Group (type: inbound) → copy the **Install Command
 
 ### 2. Run on the node server
 
-While this repository is private, unauthenticated Raw GitHub URLs are not
-available. Clone the repository on the node server with GitHub credentials and
-build the node locally:
+If GitHub Raw is unavailable on the node server, clone the public repository
+and build the node locally:
 
 ```bash
-git clone git@github.com:BBLB-Byte/relay-panel.git
+git clone https://github.com/BBLB-Byte/relay-panel.git
 cd relay-panel
 cargo build --release -p relay-node
 ```
 
-After the repository is public and node releases are published, use the
-installer from this repository:
+After node releases are published, use the installer from this repository:
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
-  -t <token> -u http://<panel-ip>:18888
+  -t <token> -u http://<panel-ip>:9851
 ```
 
 The installer downloads the static binary, writes a systemd service, and starts it.
@@ -191,7 +182,7 @@ The URL nodes use to reach the panel. The "Copy Install Command" button in
 embeds it into the one-line install command.
 
 - **Leave empty** when admins and nodes reach the panel at the same address
-  you type into the browser (e.g. `http://203.0.113.10:18888`). The frontend
+  you type into the browser (e.g. `http://203.0.113.10:9851`). The frontend
   falls back to `window.location.origin`.
 - **Set it** when the panel is behind a reverse proxy or domain — e.g.
   `PUBLIC_PANEL_URL=https://panel.example.com` — so nodes get the
@@ -240,8 +231,8 @@ mode** menu:
 
 | Mode | What it does | When to use |
 |------|-------------|-------------|
-| **Direct** (default) | Panel publishes `0.0.0.0:18888` publicly. | Simple single-server setups; firewall rules control access. |
-| **Reverse proxy** | Panel binds `127.0.0.1:18888` for same-host proxies, or `0.0.0.0:18888` with `REVERSE_PROXY_EXTERNAL=1` for a separate proxy host. | Existing reverse proxy infrastructure; domain + TLS termination external. |
+| **Direct** (default) | Panel publishes `0.0.0.0:9851` publicly. | Simple single-server setups; firewall rules control access. |
+| **Reverse proxy** | Panel binds `127.0.0.1:9851` for same-host proxies, or `0.0.0.0:9851` with `REVERSE_PROXY_EXTERNAL=1` for a separate proxy host. | Existing reverse proxy infrastructure; domain + TLS termination external. |
 | **Caddy (Compose)** | Compose-managed Caddy on ports 80/443 (plus 443/udp for HTTP/3) with auto-TLS. Panel localhost only. | No existing proxy; want automatic Let's Encrypt via Compose. Requires a domain. |
 
 All three modes can be set via `RELAYPANEL_WEB_MODE` (non-interactive / CI).
@@ -259,15 +250,15 @@ instead, see [Source build (fallback)](#source-build-fallback) below.
 
 ```bash
 # panel HTTP reachable?
-curl http://127.0.0.1:18888/
+curl http://127.0.0.1:9851/
 
 # login works?
-curl -X POST http://127.0.0.1:18888/api/v1/auth/login \
+curl -X POST http://127.0.0.1:9851/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"<initial-password>"}'
 ```
 
-Open `http://<server-ip>:18888` in a browser. Login `admin` with the initial password: set `ADMIN_INITIAL_PASSWORD` in `.env` before first start, or read the random one the panel prints once in its log (`docker compose logs panel`).
+Open `http://<server-ip>:9851` in a browser. Login `admin` with the initial password: set `ADMIN_INITIAL_PASSWORD` in `.env` before first start, or read the random one the panel prints once in its log (`docker compose logs panel`).
 The panel forces a password change on this first login — pick a strong one.
 
 ### 5. View logs
@@ -320,7 +311,7 @@ pulls the new GHCR images, and restarts the `panel`/`node` containers:
 
 ```bash
 docker compose -f docker-compose.release.yaml ps   # both services Up
-curl -I http://127.0.0.1:18888/login                # 200/302 = healthy
+curl -I http://127.0.0.1:9851/login                # 200/302 = healthy
 ```
 
 #### Manual upgrade (without deploy.sh)
@@ -420,7 +411,7 @@ per-binary systemd service — both run inside containers.
 
 ## Networking notes
 
-- **panel** container publishes port `18888` to the host (binding depends on
+- **panel** container publishes port `9851` to the host (binding depends on
   `RELAYPANEL_WEB_MODE`: `0.0.0.0` for direct, `127.0.0.1` for reverse-proxy
   and Caddy modes).
 - **node** container uses `network_mode: host` so it can bind the forwarding
@@ -428,7 +419,7 @@ per-binary systemd service — both run inside containers.
   machines**, set `PANEL_URL` to the panel's address and remove host networking
   (bind the forwarding ports explicitly instead).
 - **Caddy** container (profile `caddy`) publishes ports `80`, `443/tcp`, and `443/udp` to the
-  host for TLS termination and HTTP/3. The `Caddyfile` proxies to `panel:18888` on the
+  host for TLS termination and HTTP/3. The `Caddyfile` proxies to `panel:9851` on the
   Compose network.
 - The SQLite database persists in the `panel_data` Docker volume.
 - The panel process runs as the unprivileged user `relaypanel` (uid/gid
@@ -501,7 +492,7 @@ see **[docs/REVERSE-PROXY.md](REVERSE-PROXY.md)**.
 
 ```nginx
 location /api/v1/node/ws {
-    proxy_pass http://127.0.0.1:18888;
+    proxy_pass http://127.0.0.1:9851;
     proxy_http_version 1.1;
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
@@ -510,7 +501,7 @@ location /api/v1/node/ws {
 }
 
 location / {
-    proxy_pass http://127.0.0.1:18888;
+    proxy_pass http://127.0.0.1:9851;
     proxy_set_header Host $host;
     # Lets the panel see the real client IP (per-IP login limits).
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -521,7 +512,7 @@ location / {
 
 ```caddyfile
 panel.example.com {
-    reverse_proxy 127.0.0.1:18888
+    reverse_proxy 127.0.0.1:9851
 }
 ```
 

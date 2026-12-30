@@ -45,7 +45,7 @@ pub fn parse_drain_secs(raw: Option<&str>) -> u64 {
 impl NodeConfig {
     pub fn load() -> Self {
         let panel_url =
-            std::env::var("PANEL_URL").unwrap_or_else(|_| "http://127.0.0.1:18888".into());
+            std::env::var("PANEL_URL").unwrap_or_else(|_| "http://127.0.0.1:9851".into());
         let token = std::env::var("NODE_TOKEN").unwrap_or_else(|_| String::new());
         let poll_interval = std::env::var("POLL_INTERVAL")
             .ok()

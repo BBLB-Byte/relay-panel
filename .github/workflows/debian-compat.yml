@@ -57,10 +57,10 @@ jobs:
       - name: docker compose up (panel)
         run: docker compose up -d panel
 
-      - name: Wait for panel HTTP (port 18888)
+      - name: Wait for panel HTTP (port 9851)
         run: |
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:18888/ >/dev/null 2>&1; then
+            if curl -sf http://127.0.0.1:9851/ >/dev/null 2>&1; then
               echo "panel HTTP reachable"
               exit 0
             fi
@@ -71,7 +71,7 @@ jobs:
 
       - name: Verify login API
         run: |
-          resp=$(curl -sf -X POST http://127.0.0.1:18888/api/v1/auth/login \
+          resp=$(curl -sf -X POST http://127.0.0.1:9851/api/v1/auth/login \
             -H 'Content-Type: application/json' \
             -d '{"username":"admin","password":"admin123"}')
           echo "$resp" | grep -q '"code":0' && echo "login OK" || (echo "login FAILED: $resp" && exit 1)

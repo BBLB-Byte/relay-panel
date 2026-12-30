@@ -2,7 +2,7 @@
  * Copy text to clipboard with robust fallback for non-HTTPS contexts.
  *
  * navigator.clipboard.writeText is only available in secure contexts (HTTPS
- * or localhost). On HTTP deployments (e.g. http://server-ip:18888), it throws
+ * or localhost). On HTTP deployments (e.g. http://server-ip:9851), it throws
  * or silently fails. This function tries multiple methods:
  *
  *   1. navigator.clipboard.writeText (modern, HTTPS only)

@@ -151,7 +151,7 @@ fn print_help() {
     println!("  -h, --help        Print this help and exit");
     println!();
     println!("Configuration (environment variables):");
-    println!("  PANEL_URL         Panel base URL (default: http://127.0.0.1:18888)");
+    println!("  PANEL_URL         Panel base URL (default: http://127.0.0.1:9851)");
     println!("  NODE_TOKEN        Node auth token (REQUIRED — a real inbound-group");
     println!("                    token from the panel UI. The node refuses to start");
     println!("                    if this is unset or still \"default-token\".)");
@@ -574,17 +574,11 @@ mod tests {
             super::non_loopback_http_host("https://panel.example.com"),
             None
         );
+        assert_eq!(super::non_loopback_http_host("http://127.0.0.1:9851"), None);
+        assert_eq!(super::non_loopback_http_host("Http://localhost:9851"), None);
+        assert_eq!(super::non_loopback_http_host("HTTP://[::1]:9851"), None);
         assert_eq!(
-            super::non_loopback_http_host("http://127.0.0.1:18888"),
-            None
-        );
-        assert_eq!(
-            super::non_loopback_http_host("Http://localhost:18888"),
-            None
-        );
-        assert_eq!(super::non_loopback_http_host("HTTP://[::1]:18888"), None);
-        assert_eq!(
-            super::non_loopback_http_host("http://203.0.113.10:18888"),
+            super::non_loopback_http_host("http://203.0.113.10:9851"),
             Some("203.0.113.10".to_string())
         );
         assert_eq!(
@@ -592,7 +586,7 @@ mod tests {
             Some("panel.example.com".to_string())
         );
         assert_eq!(
-            super::non_loopback_http_host("HtTp://[2001:db8::1]:18888"),
+            super::non_loopback_http_host("HtTp://[2001:db8::1]:9851"),
             Some("2001:db8::1".to_string())
         );
     }

@@ -35,7 +35,7 @@ RUN_DIR="$ROOT/run"
 # Overridable only so scripts/test-panel-updater.sh can run this unprivileged.
 LOG="${RELAYPANEL_UPDATER_LOG:-/var/log/relaypanel-updater.log}"
 LOCK="${RELAYPANEL_UPDATER_LOCK:-/run/relaypanel-updater.lock}"
-PANEL_HEALTH=http://127.0.0.1:18888/api/v1/health
+PANEL_HEALTH=http://127.0.0.1:9851/api/v1/health
 
 cd "$ROOT" || exit 1
 

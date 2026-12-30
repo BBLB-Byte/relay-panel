@@ -32,7 +32,7 @@ for fn in validate_install_args write_start_sh; do
 done
 
 GOOD_TOKEN="3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b"
-GOOD_URL="http://203.0.113.10:18888"
+GOOD_URL="http://203.0.113.10:9851"
 
 accepts() {
     if (validate_install_args "$1" "$2" "$3") >/dev/null 2>&1; then ok "accepts: $4"; else bad "rejected: $4"; fi
@@ -409,7 +409,7 @@ run_installer() {
     # args: extra env assignments are passed by the caller via `env`
     rm -rf "$TMP/opt"; : > "$FAKE_LOG"
     PATH="$FAKEBIN:$PATH" FAKE_LOG="$FAKE_LOG" FAKE_ROUTES="$FAKE_ROUTES" \
-        bash "$INSTALLER_COPY" -t tok-123 -u http://203.0.113.10:18888 -s inst --version 1.2.9 \
+        bash "$INSTALLER_COPY" -t tok-123 -u http://203.0.113.10:9851 -s inst --version 1.2.9 \
         > "$TMP/run.out" 2>&1
 }
 asked() { cat "$FAKE_LOG" | tr '\n' ' ' | sed 's/ $//'; }

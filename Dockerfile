@@ -45,9 +45,9 @@ RUN useradd --system --uid 10001 --user-group --home-dir /app --no-create-home \
 COPY scripts/docker-entrypoint.sh /usr/local/bin/relaypanel-entrypoint
 RUN chmod 755 /usr/local/bin/relaypanel-entrypoint
 VOLUME ["/app/data"]
-EXPOSE 18888
+EXPOSE 9851
 ENV DATABASE_URL="sqlite:/app/data/data.db?mode=rwc" \
-    LISTEN="0.0.0.0:18888" \
+    LISTEN="0.0.0.0:9851" \
     PUBLIC_DIR="/app/public"
 ENTRYPOINT ["/usr/local/bin/relaypanel-entrypoint"]
 CMD ["./relay-panel"]
@@ -91,9 +91,9 @@ RUN useradd --system --uid 10001 --user-group --home-dir /app --no-create-home \
 COPY scripts/docker-entrypoint.sh /usr/local/bin/relaypanel-entrypoint
 RUN chmod 755 /usr/local/bin/relaypanel-entrypoint
 VOLUME ["/app/data"]
-EXPOSE 18888
+EXPOSE 9851
 ENV DATABASE_URL="sqlite:/app/data/data.db?mode=rwc" \
-    LISTEN="0.0.0.0:18888" \
+    LISTEN="0.0.0.0:9851" \
     PUBLIC_DIR="/app/public"
 ENTRYPOINT ["/usr/local/bin/relaypanel-entrypoint"]
 CMD ["./relay-panel"]

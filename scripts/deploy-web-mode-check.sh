@@ -182,7 +182,7 @@ run_case() {
 res=$(run_case fresh-direct env)
 dir=${res%|*}; log=${res#*|}
 assert_file_has "$dir/.env" 'RELAYPANEL_WEB_MODE=direct'
-assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:18888'
+assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:9851'
 pass 'fresh direct mode persists and binds public port'
 
 # Env-selected Caddy must persist mode/domain/public URL and use localhost panel.
@@ -194,7 +194,7 @@ assert_file_has "$dir/.env" 'PUBLIC_PANEL_URL=https://panel.example.com'
 assert_file_has "$dir/.env" 'ACME_EMAIL=admin@example.com'
 assert_log_has "$log" 'CADDY_ACME_EMAIL_DIRECTIVE=email admin@example.com'
 assert_log_has "$log" '--profile caddy'
-assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=127.0.0.1:18888'
+assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=127.0.0.1:9851'
 assert_log_has "$log" 'CADDY_HTTPS https://panel.example.com/'
 pass 'env-selected Caddy persists and enables caddy profile'
 
@@ -204,7 +204,7 @@ dir=${res%|*}; log=${res#*|}
 assert_file_has "$dir/.env" 'RELAYPANEL_WEB_MODE=reverse-proxy'
 assert_file_has "$dir/.env" 'REVERSE_PROXY_EXTERNAL=1'
 assert_file_has "$dir/.env" 'PUBLIC_PANEL_URL=https://env-rp.example.com'
-assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:18888'
+assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:9851'
 pass 'env-selected separate-host reverse-proxy persists external binding'
 
 # Upgrade same-host reverse proxy keeps PUBLIC_PANEL_URL and localhost binding.
@@ -219,7 +219,7 @@ PUBLIC_PANEL_URL=https://rp.example.com
 ENV
 (cd "$dir" && HARNESS_LOG="$log" PATH="$TMP/fakebin-upgrade-rp-same:$PATH" bash ./deploy.sh >/tmp/rp-upgrade-rp-same-2.out 2>/tmp/rp-upgrade-rp-same-2.err)
 assert_file_has "$dir/.env" 'PUBLIC_PANEL_URL=https://rp.example.com'
-assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=127.0.0.1:18888'
+assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=127.0.0.1:9851'
 pass 'upgrade reverse-proxy preserves PUBLIC_PANEL_URL and same-host binding'
 # v1.2.12: the panel refuses a short JWT_SECRET, so an upgrade must replace it.
 assert_file_has "$dir/.env" 'JWT_SECRET=0123456789abcdef0123456789abcdef'
@@ -238,7 +238,7 @@ REVERSE_PROXY_EXTERNAL=1
 PUBLIC_PANEL_URL=https://rp-ext.example.com
 ENV
 (cd "$dir" && HARNESS_LOG="$log" PATH="$TMP/fakebin-upgrade-rp-external:$PATH" bash ./deploy.sh >/tmp/rp-upgrade-rp-external-2.out 2>/tmp/rp-upgrade-rp-external-2.err)
-assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:18888'
+assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=0.0.0.0:9851'
 pass 'separate-host reverse-proxy binds public port explicitly'
 
 # Embedded PostgreSQL plus Caddy enables both profiles.
@@ -255,7 +255,7 @@ PUBLIC_PANEL_URL=https://pgcaddy.example.com
 ENV
 (cd "$dir" && HARNESS_LOG="$log" PATH="$TMP/fakebin-pg-caddy:$PATH" bash ./deploy.sh >/tmp/rp-pg-caddy-2.out 2>/tmp/rp-pg-caddy-2.err)
 assert_log_has "$log" '--profile postgres --profile caddy'
-assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=127.0.0.1:18888'
+assert_log_has "$log" 'RELAYPANEL_PANEL_PORT_BINDING=127.0.0.1:9851'
 assert_log_has "$log" 'CADDY_HTTPS https://pgcaddy.example.com/'
 pass 'embedded PostgreSQL and Caddy profiles compose together'
 assert_file_has "$dir/.env" 'JWT_SECRET=strong-existing-secret-strong-existing-secret'

@@ -3,16 +3,16 @@
 # RelayPanel one-line installer for Linux (Debian / Ubuntu).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 #
 # Where GitHub is slow or blocked (mainland China), the repository and the
 # container images are fetched through public download mirrors when GitHub /
 # ghcr.io do not answer; what a mirror delivers is checked against the commit
 # id / image digest that GitHub itself reported.
 #
-# This one-line form needs the repository to be public (or usable Git
-# credentials). For a private checkout, clone the repo and run:
-#   RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+# The repository is public, so this one-line form needs no GitHub credentials.
+# The installer defaults to a local source build because GHCR images may not be
+# published yet. Set RELAYPANEL_BUILD_LOCAL=0 to pull GHCR images when available.
 #
 # Running it again on an installed panel updates it (fast-forward only).
 #
@@ -64,8 +64,7 @@ if [ "$(uname -s)" != "Linux" ]; then
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
-    warn "Not running as root. Re-run with sudo if you hit permission errors."
-    warn "Install target is ${INSTALL_DIR} (needs root to write)."
+    fail "Please run as root: curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash"
 fi
 
 # ---------- 2. Install base deps ----------
@@ -300,6 +299,11 @@ if [ ! -f deploy.sh ]; then
 fi
 
 chmod +x deploy.sh
-info "Starting deploy.sh ..."
+export RELAYPANEL_BUILD_LOCAL="${RELAYPANEL_BUILD_LOCAL:-1}"
+if [ "$RELAYPANEL_BUILD_LOCAL" = "1" ]; then
+    info "Starting deploy.sh (local source build) ..."
+else
+    info "Starting deploy.sh (GHCR image mode) ..."
+fi
 exec ./deploy.sh "$INSTALL_DIR"
 # maintenance comment to retrigger script-check

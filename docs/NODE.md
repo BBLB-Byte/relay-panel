@@ -164,7 +164,7 @@ export them before launching.
 
 | Variable | Meaning | Default |
 |----------|---------|---------|
-| `PANEL_URL` | Panel base URL, e.g. `https://panel.example.com` | `http://127.0.0.1:18888` |
+| `PANEL_URL` | Panel base URL, e.g. `https://panel.example.com` | `http://127.0.0.1:9851` |
 | `NODE_TOKEN` | Node token from the panel's inbound group | `default-token` |
 | `POLL_INTERVAL` | HTTP poll / status-report interval in seconds | `10` |
 | `PUBLIC_IP_CHECK_URL` | URL used to detect the node's public egress IP | `https://api.ipify.org` |

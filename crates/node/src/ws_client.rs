@@ -621,13 +621,13 @@ mod tests {
             "wss://panel.example.com/api/v1/node/ws"
         );
         assert_eq!(
-            derive_ws_url("http://127.0.0.1:18888"),
-            "ws://127.0.0.1:18888/api/v1/node/ws"
+            derive_ws_url("http://127.0.0.1:9851"),
+            "ws://127.0.0.1:9851/api/v1/node/ws"
         );
         // No scheme → assume ws:// (matches the node's default PANEL_URL).
         assert_eq!(
-            derive_ws_url("127.0.0.1:18888"),
-            "ws://127.0.0.1:18888/api/v1/node/ws"
+            derive_ws_url("127.0.0.1:9851"),
+            "ws://127.0.0.1:9851/api/v1/node/ws"
         );
         // Mixed-case schemes match main.rs's case-insensitive PANEL_URL handling.
         assert_eq!(
@@ -635,8 +635,8 @@ mod tests {
             "wss://panel.example.com/api/v1/node/ws"
         );
         assert_eq!(
-            derive_ws_url("HtTp://127.0.0.1:18888"),
-            "ws://127.0.0.1:18888/api/v1/node/ws"
+            derive_ws_url("HtTp://127.0.0.1:9851"),
+            "ws://127.0.0.1:9851/api/v1/node/ws"
         );
     }
 

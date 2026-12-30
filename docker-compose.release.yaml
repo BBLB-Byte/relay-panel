@@ -24,15 +24,15 @@ services:
     image: ghcr.io/bblb-byte/relay-panel-panel:${RELAYPANEL_PANEL_TAG:-1.3.10}
     ports:
       # RELAYPANEL_WEB_MODE controls how the panel port is published:
-      #   direct         → 0.0.0.0:18888:18888  (public, default)
-      #   reverse-proxy  → 127.0.0.1:18888:18888 (localhost only, external proxy)
-      #   caddy          → 127.0.0.1:18888:18888 (localhost only, Caddy handles TLS)
-      - "${RELAYPANEL_PANEL_PORT_BINDING:-0.0.0.0:18888}:18888"
+      #   direct         → 0.0.0.0:9851:9851  (public, default)
+      #   reverse-proxy  → 127.0.0.1:9851:9851 (localhost only, external proxy)
+      #   caddy          → 127.0.0.1:9851:9851 (localhost only, Caddy handles TLS)
+      - "${RELAYPANEL_PANEL_PORT_BINDING:-0.0.0.0:9851}:9851"
     environment:
       # v0.4.3: DATABASE_URL is the canonical driver.  Supports SQLite and
       # PostgreSQL.  Defaults to SQLite for one-click compatibility.
       - DATABASE_URL=${DATABASE_URL:-sqlite:/app/data/data.db?mode=rwc}
-      - LISTEN=0.0.0.0:18888
+      - LISTEN=0.0.0.0:9851
       - PUBLIC_DIR=/app/public
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set (see header comment in docker-compose.yaml)}
       - PANEL_KEY=${PANEL_KEY:?PANEL_KEY must be set (see header comment in docker-compose.yaml)}
@@ -75,7 +75,7 @@ services:
         soft: 65536
         hard: 65536
     environment:
-      - PANEL_URL=http://127.0.0.1:18888
+      - PANEL_URL=http://127.0.0.1:9851
       # NODE_TOKEN has no default: the node refuses to start with an unset or
       # "default-token" value. Set NODE_TOKEN to a real inbound-group token
       # from the panel UI before enabling the node profile.

@@ -35,7 +35,7 @@ try:
 except (AttributeError, ValueError):
     pass
 
-BASE_URL = "http://127.0.0.1:18888/api/v1"
+BASE_URL = "http://127.0.0.1:9851/api/v1"
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PANEL_BIN = os.path.join(PROJECT_ROOT, "target", "debug", "relay-panel.exe")
 NODE_BIN = os.path.join(PROJECT_ROOT, "target", "debug", "relay-node.exe")
@@ -210,7 +210,7 @@ def main():
 
     start_echo_servers()
 
-    panel_env = dict(os.environ, LISTEN="127.0.0.1:18888", RUST_LOG="info",
+    panel_env = dict(os.environ, LISTEN="127.0.0.1:9851", RUST_LOG="info",
                      REGISTRATION_ENABLED="1",
                      ADMIN_INITIAL_PASSWORD="admin123")
     panel = subprocess.Popen([PANEL_BIN], env=panel_env,
@@ -218,7 +218,7 @@ def main():
     node = None
     print(f"[panel] PID {panel.pid}")
     try:
-        assert wait_for_port("127.0.0.1", 18888), "panel did not start"
+        assert wait_for_port("127.0.0.1", 9851), "panel did not start"
 
         # 1. Login as admin
         r = api("POST", "/auth/login", body={"username": "admin", "password": "admin123"})
@@ -315,7 +315,7 @@ def main():
 
         # 3. Start node — it authenticates via Authorization header now.
         node_env = dict(os.environ,
-                        PANEL_URL="http://127.0.0.1:18888",
+                        PANEL_URL="http://127.0.0.1:9851",
                         NODE_TOKEN=in_g1_token,
                         POLL_INTERVAL="2",
                         RUST_LOG="info")

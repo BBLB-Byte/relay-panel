@@ -2,16 +2,16 @@
 #
 # RelayPanel node installer - downloads and runs relay-node as a systemd service.
 #
-# Usage (after the repository is public):
+# Usage:
 #   bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
 #     -t <NODE_TOKEN> -u <PANEL_URL>
 #
-# While the repository is private, build relay-node from a local clone instead:
+# If GitHub Raw is unavailable, build relay-node from a local clone instead:
 #   cargo build --release -p relay-node
 #
 # Options:
 #   -t, --token         Node token (required, from the panel UI)
-#   -u, --url           Panel URL, e.g. http://panel-ip:18888 (required)
+#   -u, --url           Panel URL, e.g. http://panel-ip:9851 (required)
 #   -s, --service-name  systemd service name (default: relay-node)
 #   -p, --proxy         Proxy for downloads, e.g. socks5://127.0.0.1:10808
 #                       (or set RELAY_PROXY env var)
@@ -131,7 +131,7 @@ while [[ $# -gt 0 ]]; do
             echo ""
             echo "Options:"
             echo "  -t, --token         Node token from the panel UI (required)"
-            echo "  -u, --url           Panel URL, e.g. http://panel-ip:18888 (required)"
+            echo "  -u, --url           Panel URL, e.g. http://panel-ip:9851 (required)"
             echo "  -s, --service-name  systemd service name (default: relay-node)"
             echo "  -p, --proxy         Download proxy, e.g. socks5://127.0.0.1:10808"
             echo "  --version X.Y.Z     Install a specific node version (default: latest node-v* from GitHub)"
@@ -157,7 +157,7 @@ if [ -z "$NODE_TOKEN" ]; then
     fail "Missing required option: -t/--token. Get it from the panel's Device Groups page."
 fi
 if [ -z "$PANEL_URL" ]; then
-    fail "Missing required option: -u/--url. Example: http://203.0.113.10:18888"
+    fail "Missing required option: -u/--url. Example: http://203.0.113.10:9851"
 fi
 validate_install_args "$NODE_TOKEN" "$PANEL_URL" "$SERVICE_NAME"
 
