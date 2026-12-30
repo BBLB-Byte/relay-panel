@@ -43,7 +43,7 @@ Debian / Ubuntu 服务器可直接执行：
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置、构建并启动面板，并在完成后输出访问地址和管理员登录信息。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置、构建并启动面板，并在完成后输出访问地址和管理员登录信息。默认访问 `http://<服务器IP>:9851`。再次执行同一命令可更新。
 
 不传参数时，脚本会在终端提示输入管理员用户名和密码；直接回车则用户名使用 `admin`，密码自动生成。也可以直接指定：
 
@@ -124,7 +124,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/s
 在服务器上的仓库目录中执行：
 
 ```bash
-cd /opt/relay-panel
+cd /opt/relay-panel-bblb
 git pull --quiet
 sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ```

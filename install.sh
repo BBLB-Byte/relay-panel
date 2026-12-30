@@ -28,7 +28,7 @@
 # What it does:
 #   1. Verifies Linux + root
 #   2. Installs git, curl, ca-certificates, openssl (apt)
-#   3. Clones (or updates) the repo into /opt/relay-panel (quiet by default;
+#   3. Clones (or updates) the repo into /opt/relay-panel-bblb (quiet by default;
 #      set DEBUG=1 to see raw git output)
 #   4. Runs deploy.sh inside that directory
 #
@@ -39,7 +39,7 @@
 #
 set -euo pipefail
 
-INSTALL_DIR="/opt/relay-panel"
+INSTALL_DIR="${RELAYPANEL_INSTALL_DIR:-/opt/relay-panel-bblb}"
 REPO_URL="https://github.com/BBLB-Byte/relay-panel.git"
 
 # DEBUG=1 shows full git output during clone/pull (default: quiet, clean status

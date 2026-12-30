@@ -389,7 +389,7 @@ check_in_file() {
     fi
 }
 
-check_in_file "install.sh" "/opt/relay-panel" "install.sh mentions /opt/relay-panel"
+check_in_file "install.sh" "/opt/relay-panel-bblb" "install.sh mentions /opt/relay-panel-bblb"
 check_in_file "install.sh" "git clone" "install.sh mentions 'git clone'"
 check_in_file "install.sh" "./deploy.sh" "install.sh mentions './deploy.sh'"
 

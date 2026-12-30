@@ -18,7 +18,7 @@ only supported runtime.
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel`、生成配置，并默认启用本地源码构建（`RELAYPANEL_BUILD_LOCAL=1`）后运行 `deploy.sh`。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前尚未发布 GHCR 镜像，因此默认使用源码构建。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并默认启用本地源码构建（`RELAYPANEL_BUILD_LOCAL=1`）后运行 `deploy.sh`。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前尚未发布 GHCR 镜像，因此默认使用源码构建。
 
 不传参数时会在终端提示输入管理员用户名和密码（直接回车则用户名为 `admin`、密码随机生成）。也可以直接指定：
 
@@ -34,8 +34,8 @@ curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.
 仓库已公开，可直接克隆后手动部署：
 
 ```bash
-git clone https://github.com/BBLB-Byte/relay-panel.git /opt/relay-panel
-cd /opt/relay-panel
+git clone https://github.com/BBLB-Byte/relay-panel.git /opt/relay-panel-bblb
+cd /opt/relay-panel-bblb
 sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ```
 
@@ -289,7 +289,7 @@ pre-built GHCR images and only restarts the containers (minimal downtime, no
 **0. Back up data** (at least the database + `.env`):
 
 ```bash
-cd /opt/relay-panel
+cd /opt/relay-panel-bblb
 # SQLite default lives at data.db; back it up with a timestamp.
 cp -a data.db data.db.bak.$(date +%Y%m%d-%H%M%S) 2>/dev/null || true
 cp -a .env .env.bak.$(date +%Y%m%d-%H%M%S)
@@ -330,7 +330,7 @@ curl -I http://127.0.0.1:9851/login                # 200/302 = healthy
 If you prefer raw `docker compose` (skipping `deploy.sh`'s checks):
 
 ```bash
-cd /opt/relay-panel
+cd /opt/relay-panel-bblb
 git pull
 docker compose -f docker-compose.release.yaml pull
 docker compose -f docker-compose.release.yaml up -d
@@ -399,7 +399,7 @@ After=docker.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-WorkingDirectory=/opt/relay-panel
+WorkingDirectory=/opt/relay-panel-bblb
 # .env is read automatically by docker compose
 ExecStart=/usr/bin/docker compose up -d
 ExecStop=/usr/bin/docker compose down

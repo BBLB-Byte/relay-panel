@@ -4,8 +4,9 @@
 
 ## 2026-12-30：一键安装与默认端口调整
 
-- 完善 `install.sh` 一键安装脚本：要求 root 运行，自动安装依赖，克隆到 `/opt/relay-panel`，默认启用 `RELAYPANEL_BUILD_LOCAL=1` 本地源码构建并执行 `deploy.sh`。
+- 完善 `install.sh` 一键安装脚本：要求 root 运行，自动安装依赖，克隆到 `/opt/relay-panel-bblb`，默认启用 `RELAYPANEL_BUILD_LOCAL=1` 本地源码构建并执行 `deploy.sh`。
 - 一键安装支持 `--username` / `--password` 参数，也会在终端提示输入；后端支持 `ADMIN_USERNAME`，并可把自定义首次密码设为无需强制改密的初始密码。
+- 将默认安装目录改为私有化路径 `/opt/relay-panel-bblb`，并支持通过 `RELAYPANEL_INSTALL_DIR` 覆盖。
 - 安装完成后直接输出访问地址、管理员用户名和初始密码。
 - README 增加一键安装命令、凭证自定义说明、手动部署说明和默认访问地址。
 - 将面板默认端口由 `18888` 统一改为 `9851`，覆盖 Dockerfile、Compose、Caddy、后端配置、节点默认面板地址、前端开发代理、部署脚本、测试和文档。
