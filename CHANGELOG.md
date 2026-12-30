@@ -10,6 +10,20 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-31
+
+Panel only; nodes stay on node-v1.6.0.
+
+### Added
+
+- **Network Monitor: all-target trend comparison** — the group latency trend
+  chart now compares every probe target in one chart (one line per target, the
+  mean of its per-node averages) by default; a switch in the chart title falls
+  back to the previous per-node view of the selected target. The matrix,
+  heatmap and strips are unchanged.
+- 流量控制页新增「导出流量 CSV（7 天）」按钮（调用 `/api/v1/admin/traffic/export`）。
+
+
 ## [1.7.0] - 2026-12-31
 
 Released with node-v1.6.0. Config protocol unchanged (still v4).

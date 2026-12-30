@@ -1,5 +1,5 @@
 import { Alert, Button, Card, Form, InputNumber, message, Modal, Popconfirm, Progress, Select, Space, Switch, Table, Tag, Typography } from 'antd';
-import { EditOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { DownloadOutlined, EditOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
 import type { ApiEnvelope, NodeTrafficPolicy, NodeTrafficView, TrafficControlOverview } from '../api/types';
@@ -28,6 +28,7 @@ export default function TrafficControl() {
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<NodeTrafficView | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -112,6 +113,27 @@ export default function TrafficControl() {
       message.error(t('trafficControlSaveFailed'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  // v1.6.1: download the last 7 days of hourly traffic as CSV (UTF-8 BOM).
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const blob = await api.get<unknown, Blob>('/admin/traffic/export?range=7d', { responseType: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'relay-panel-traffic-7d.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      message.success(t('trafficExportDone'));
+    } catch {
+      message.error(t('trafficExportFailed'));
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -225,7 +247,12 @@ export default function TrafficControl() {
     <Card
       title={<Space><ThunderboltOutlined />{t('trafficControl')}</Space>}
       loading={loading && nodes.length === 0}
-      extra={<Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>{t('refresh')}</Button>}
+      extra={(
+        <Space>
+          <Button icon={<DownloadOutlined />} loading={exporting} onClick={() => void exportCsv()}>{t('trafficExportCsv')}</Button>
+          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>{t('refresh')}</Button>
+        </Space>
+      )}
     >
       <Alert type="info" showIcon message={t('trafficControlIntro2')} style={{ marginBottom: 16 }} />
       <Table<NodeTrafficView>

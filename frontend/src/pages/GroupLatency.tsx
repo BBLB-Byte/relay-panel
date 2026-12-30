@@ -114,6 +114,11 @@ export default function GroupLatency({
   const [focusedNode, setFocusedNode] = useState<string | null>(null);
   // null: let the server pick (the group's first target).
   const [selected, setSelected] = useState<number | null>(null);
+  // v1.6.1: compare ALL probe targets in one trend chart (each line = one
+  // target averaged across the group's nodes). On by default; switch off to go
+  // back to the per-node view of the currently selected target.
+  const [compareAll, setCompareAll] = useState(true);
+  const [compareData, setCompareData] = useState<GroupLatencyResponse[]>([]);
   const [data, setData] = useState<GroupLatencyResponse | null>(null);
   const [state, setState] = useState<LoadState>('loading');
   // See NodeLatency: when the last load succeeded, whether the refreshes since
@@ -171,6 +176,39 @@ export default function GroupLatency({
   useEffect(() => {
     load(false);
   }, [load]);
+
+  // v1.6.1: when comparing all targets, fetch the same range/granularity for
+  // every target (the main response's `series` only covers the active one).
+  useEffect(() => {
+    if (!compareAll || !lastSuccessAt) return;
+    const all = data?.targets ?? [];
+    if (all.length <= 1) {
+      setCompareData([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const res = await Promise.all(
+        all.map((tg) =>
+          api
+            .get<unknown, ApiEnvelope<GroupLatencyResponse>>(
+              `/admin/groups/${encodeURIComponent(groupId)}/latency?range=${range}&granularity=${granularity}&target_id=${tg.id}`,
+            )
+            .catch(() => null),
+        ),
+      );
+      if (cancelled) return;
+      const ok: GroupLatencyResponse[] = [];
+      for (const r of res) {
+        if (r && r.code === 0 && r.data) ok.push(r.data);
+      }
+      setCompareData(ok);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compareAll, compareAll ? lastSuccessAt : 0, groupId, range, granularity]);
 
   // Every range re-reads itself (a minute, or five for 7d / 30d).
   useEffect(() => {
@@ -311,6 +349,51 @@ export default function GroupLatency({
     const shown = new Set(pick.shown);
     return allPoints.filter((p) => shown.has(p.key));
   }, [allPoints, pick.needsPicker, pick.shown, activeFocusedNode]);
+  // v1.6.1: one line per probe target — each bucket is the mean of that
+  // target's per-node averages; loss/min/max aggregate likewise.
+  const comparePoints: ChartPoint[] = useMemo(() => {
+    if (!compareAll || compareData.length === 0) return [];
+    const out: ChartPoint[] = [];
+    type Agg = { avgSum: number; avgN: number; rawSum: number; rawN: number; min: number | null; max: number | null; lossSum: number; lossN: number };
+    for (const d of compareData) {
+      const tg = d.targets.find((x) => x.id === d.target_id);
+      if (!tg) continue;
+      const key = `t${tg.id}`;
+      const byTs = new Map<number, Agg>();
+      for (const ser of d.series) {
+        for (const p of ser.points) {
+          const e = byTs.get(p.ts) ?? { avgSum: 0, avgN: 0, rawSum: 0, rawN: 0, min: null, max: null, lossSum: 0, lossN: 0 };
+          if (p.avg != null) { e.avgSum += p.avg; e.avgN += 1; }
+          const raw = p.raw_avg ?? p.avg;
+          if (raw != null) { e.rawSum += raw; e.rawN += 1; }
+          if (p.min != null) e.min = e.min == null ? p.min : Math.min(e.min, p.min);
+          if (p.max != null) e.max = e.max == null ? p.max : Math.max(e.max, p.max);
+          e.lossSum += p.loss; e.lossN += 1;
+          byTs.set(p.ts, e);
+        }
+      }
+      for (const [ts, e] of byTs) {
+        const avg = e.avgN > 0 ? e.avgSum / e.avgN : null;
+        const raw = e.rawN > 0 ? e.rawSum / e.rawN : null;
+        out.push({
+          time: new Date(ts * 1000), key, name: tg.name, value: avg, raw: avg, rawAvg: raw,
+          min: e.min, max: e.max, loss: e.lossN > 0 ? e.lossSum / e.lossN : 0, slow: null, kind: tg.kind,
+        });
+      }
+    }
+    return out;
+  }, [compareAll, compareData]);
+  const comparing = compareAll && comparePoints.length > 0;
+  const trendNames = useMemo(() => {
+    if (!comparing) return names;
+    const m = new Map<string, string>();
+    for (const d of compareData) {
+      const tg = d.targets.find((x) => x.id === d.target_id);
+      if (tg) m.set(`t${tg.id}`, tg.name);
+    }
+    return m;
+  }, [comparing, compareData, names]);
+  const trendColorDomain = useMemo(() => (comparing ? Array.from(trendNames.keys()) : colorDomain), [comparing, trendNames, colorDomain]);
   const withDate = range !== '1h' && range !== '6h';
 
   // One strip row per node for the target on show: the chosen target's own
@@ -984,26 +1067,42 @@ export default function GroupLatency({
         <LatencyTrendCard
           title={
             <Space size={8} wrap>
-              <span data-testid="latency-current-view">
-                {t('latencyGroupChartFor')}
-                <Text strong>{activeTarget ? activeTarget.name : '-'}</Text>
-              </span>
-              {activeTarget && (
-                <span className={`rp-carrier-pill is-${activeTarget.carrier}`}>
-                  {activeTarget.kind === 'icmp' ? 'ICMP' : 'TCP'} · {t(CARRIER_KEY[activeTarget.carrier])}
+              {comparing ? (
+                <span data-testid="latency-current-view">
+                  {t('latencyCompareAllTitle').replace('{n}', String(compareData.length))}
                 </span>
+              ) : (
+                <>
+                  <span data-testid="latency-current-view">
+                    {t('latencyGroupChartFor')}
+                    <Text strong>{activeTarget ? activeTarget.name : '-'}</Text>
+                  </span>
+                  {activeTarget && (
+                    <span className={`rp-carrier-pill is-${activeTarget.carrier}`}>
+                      {activeTarget.kind === 'icmp' ? 'ICMP' : 'TCP'} · {t(CARRIER_KEY[activeTarget.carrier])}
+                    </span>
+                  )}
+                </>
+              )}
+              {targets.length > 1 && (
+                <Tooltip title={t('latencyCompareAllHint')}>
+                  <Space size={6}>
+                    <Switch size="small" checked={compareAll} onChange={setCompareAll} data-testid="latency-compare-all" />
+                    <Text type="secondary" style={{ fontSize: 12 }}>{t('latencyCompareAll')}</Text>
+                  </Space>
+                </Tooltip>
               )}
             </Space>
           }
-          picker={picker}
-          stats={activeKpiStrip}
-          points={points}
-          colorDomain={colorDomain}
-          names={names}
+          picker={comparing ? null : picker}
+          stats={comparing ? null : activeKpiStrip}
+          points={comparing ? comparePoints : points}
+          colorDomain={trendColorDomain}
+          names={trendNames}
           withDate={withDate}
           autoRefreshNote={t(autoRefreshNoteKey(range))}
           loading={state === 'loading'}
-          hideLegend={activeKpiStrip != null}
+          hideLegend={comparing ? false : activeKpiStrip != null}
           downloadName={`latency-group-${groupId}-${range}`}
         />
       )}
