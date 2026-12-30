@@ -20,3 +20,4 @@ nul
 # v1.2.11: one-click panel update — shared request/status dir and DB backups
 /run/
 /backups/
+traffic-quota.json

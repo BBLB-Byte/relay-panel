@@ -13,6 +13,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-30
+
+Works with panel v1.5.0. The config protocol is unchanged (still version 4).
+
+### Added
+
+- **Node-local traffic quota**: the node fetches its per-node policy from
+  `GET /api/v1/node/traffic-policy` (group token + `X-Node-Id`) on every poll
+  cycle and meters its own forwarded bytes (upload+download, download only or
+  upload only, daily or monthly). Over the cap it pauses its listeners, caps
+  every rule's rate (the tighter of rule cap and quota cap wins) or just
+  reports the state — affecting only this node, never its peers in the group.
+- Usage is persisted in `traffic-quota.json` (state directory) and reported in
+  the status report (`quota_used_bytes`, `quota_period_key`,
+  `quota_limit_bytes`, `quota_over_limit`).
+
+
 ## [1.4.0] - 2026-12-30
 
 Works with panel v1.4.0. The config protocol is unchanged (still version 4), so

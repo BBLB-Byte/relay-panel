@@ -5,6 +5,7 @@ mod disks;
 mod forwarder;
 mod latency;
 mod poller;
+mod quota;
 mod reporter;
 mod shutdown;
 mod sysconns;
@@ -334,6 +335,8 @@ async fn run() {
     // failures keep the normal interval.
     let mut interval = tokio::time::interval(Duration::from_secs(config.poll_interval));
     const MISMATCH_BACKOFF_SECS: u64 = 300; // 5 minutes
+                                            // v1.5.0: node-local traffic quota state (persisted across restarts).
+    let mut quota = quota::TrafficQuota::load(counter.totals());
     let mut in_mismatch_backoff = false;
     loop {
         interval.tick().await;
@@ -377,6 +380,17 @@ async fn run() {
         // and are reported over plain HTTP, so they keep working even if WS
         // is down.
         reporter::report_traffic(&config, &counter).await;
+        // v1.5.0: per-node traffic quota. The panel stores the policy for this
+        // node id; the node meters its own totals and enforces it locally so
+        // peers in the same group are unaffected. `None` (panel unreachable)
+        // keeps the last known enforcement in place.
+        if let Some(policy) = poller::fetch_traffic_policy(&config, &node_id).await {
+            let status = quota.observe(&policy, counter.totals(), chrono::Utc::now());
+            let e = quota::enforcement(&policy, &status);
+            let mut mgr = manager.lock().await;
+            mgr.set_quota_enforcement(e.paused, e.throttle_upload_bps, e.throttle_download_bps)
+                .await;
+        }
         // Drain any listener bind/runtime errors captured since the last cycle
         // and forward them to the panel so an operator can see WHY a rule isn't
         // forwarding (port in use, permission denied, etc.).
@@ -392,6 +406,7 @@ async fn run() {
             &node_id,
             listener_errors,
             &latency,
+            quota.status(),
         )
         .await;
     }

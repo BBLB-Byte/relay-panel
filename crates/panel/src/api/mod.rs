@@ -126,14 +126,17 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/admin/health-checks/{id}/run",
             axum::routing::post(health_check::run_health_check),
-        ) // Panel-wide traffic auto control.
+        ) // v1.5.0: per-node traffic control (each node enforces locally).
         .route(
             "/admin/traffic-control",
-            axum::routing::get(traffic_control::get_traffic_control)
-                .put(traffic_control::update_traffic_control),
+            axum::routing::get(traffic_control::get_traffic_control),
         )
         .route(
-            "/admin/traffic-control/reset",
+            "/admin/traffic-control/{group_id}/{node_id}",
+            axum::routing::put(traffic_control::update_traffic_control),
+        )
+        .route(
+            "/admin/traffic-control/{group_id}/{node_id}/reset",
             axum::routing::post(traffic_control::reset_traffic_control),
         ) // v0.4.10: rules are now owner-scoped and usable by any authenticated
         // user (the handler folds the caller's ResourceScope into every query).
@@ -362,6 +365,12 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/node/report_status",
             axum::routing::post(node::report_status),
+        )
+        // v1.5.0: per-node traffic quota policy (node authenticates with its
+        // group token + X-Node-Id and enforces the policy locally).
+        .route(
+            "/node/traffic-policy",
+            axum::routing::get(traffic_control::get_node_traffic_policy),
         )
         // v0.4.8: node reports diagnosis probe results back (authenticated by
         // NODE_TOKEN, same channel as report_status).

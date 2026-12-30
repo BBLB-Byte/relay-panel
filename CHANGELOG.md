@@ -10,6 +10,41 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-30
+
+Released with node-v1.5.0. The config protocol is unchanged (still v4); the
+panel and node add an additive optional node traffic-policy endpoint and
+optional status-report fields, so databases upgrade automatically.
+
+### Changed
+
+- **Traffic control is now per node and enforced on the node itself.** The old
+  panel-wide counter summed every node's reports and paused / throttled every
+  rule — wrong as soon as one device group is served by several servers.
+  Each node now owns a policy stored by the panel
+  (`GET/PUT /api/v1/admin/traffic-control`, `PUT /api/v1/admin/traffic-control/{group_id}/{node_id}`,
+  `POST /api/v1/admin/traffic-control/{group_id}/{node_id}/reset`) and fetched by
+  that node from `GET /api/v1/node/traffic-policy` (node token + `X-Node-Id`).
+  The panel returns each node's policy; the node meters its own forwarded bytes
+  and enforces it locally, so peers in the same group are untouched.
+- **Metering mode**: each policy picks `both` (upload + download), `download`
+  (download only) or `upload` (upload only).
+- **Actions** stay `pause` (close this node's listeners; live connections keep
+  running), `throttle` (overlay the configured upload / download caps on every
+  rule of this node — the tighter of the rule's own cap and the quota cap wins)
+  and `notify` (no enforcement, status only).
+- Daily / monthly period reset (UTC) is automatic; the node persists
+  `used_bytes` in `traffic-quota.json` so a restart inside the same period
+  keeps the consumed allowance. An admin reset rotates the policy's reset token
+  and clears the node's counter on its next sync.
+- The `/traffic-control` page now lists every node (group name, label, node id,
+  online state, current policy and this period's usage) with per-node edit /
+  reset. Node status reports carry `quota_used_bytes`, `quota_period_key`,
+  `quota_limit_bytes`, `quota_over_limit`; Prometheus node traffic-control
+  metrics are labelled with `group_id` / `node_id`.
+- Configuration backup now exports / restores the per-node traffic policies.
+
+
 ## [1.4.1] - 2026-12-30
 
 Panel only: nodes stay on node-v1.4.0. The config protocol and the database are

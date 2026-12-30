@@ -483,28 +483,39 @@ export interface ConfigImportSummary {
   latency_groups_restored: number;
   settings_restored: boolean;
 }
-export interface TrafficPolicy {
+/** v1.5.0: per-node traffic quota policy (each node enforces it locally). */
+export interface NodeTrafficPolicy {
   enabled: boolean;
   period: 'daily' | 'monthly';
+  /** both = 上下行合计; upload = 仅上行; download = 仅下行 */
+  count_mode: 'both' | 'upload' | 'download';
   limit_bytes: number;
   action: 'pause' | 'throttle' | 'notify';
   throttle_upload_mbps: number;
   throttle_download_mbps: number;
+  reset_nonce: string;
 }
 
-export interface TrafficUsageView {
-  period_key: string;
+/** Usage the node itself reported for its current quota period. */
+export interface NodeQuotaUsage {
   used_bytes: number;
+  period_key: string;
   limit_bytes: number;
   over_limit: boolean;
-  last_exceeded_at: string | null;
 }
 
-export interface TrafficControlView {
-  policy: TrafficPolicy;
-  usage: TrafficUsageView;
-  rules_total: number;
-  rules_paused: number;
+export interface NodeTrafficView {
+  group_id: number;
+  node_id: string;
+  group_name: string;
+  node_label: string | null;
+  online: boolean;
+  policy: NodeTrafficPolicy;
+  usage: NodeQuotaUsage;
+}
+
+export interface TrafficControlOverview {
+  nodes: NodeTrafficView[];
 }
 export interface HealthCheckTarget {
   id: string;

@@ -31,7 +31,8 @@ pub struct ConfigBackup {
     pub site: Option<SiteConfig>,
     pub notify: Option<notify::NotifyConfig>,
     pub latency: Vec<LatencyBackup>,
-    pub traffic_policy: Option<crate::service::traffic_control::TrafficPolicy>,
+    #[serde(default)]
+    pub node_traffic_policies: Vec<crate::service::traffic_control::NodeTrafficBackup>,
     pub health_checks: Option<Vec<crate::service::health_check::HealthCheckTarget>>,
 }
 
@@ -48,7 +49,7 @@ impl Default for ConfigBackup {
             site: None,
             notify: None,
             latency: Vec::new(),
-            traffic_policy: None,
+            node_traffic_policies: Vec::new(),
             health_checks: None,
         }
     }
@@ -109,10 +110,7 @@ pub async fn export(db: &dyn Repository, include_secrets: bool) -> Result<Config
         .list_rules(&ResourceScope::All)
         .await
         .map_err(|e| format!("读取转发规则失败：{e}"))?;
-    let traffic_policy = {
-        let policy = crate::service::traffic_control::load_policy(db).await;
-        policy.enabled.then_some(policy)
-    };
+    let node_traffic_policies = crate::service::traffic_control::export_policies(db).await;
     let site = match db.get(SITE_CONFIG_KEY).await.map_err(|e| e.to_string())? {
         Some(raw) => serde_json::from_str::<SiteConfig>(&raw).ok(),
         None => None,
@@ -169,7 +167,7 @@ pub async fn export(db: &dyn Repository, include_secrets: bool) -> Result<Config
         site,
         notify,
         latency: latency_out,
-        traffic_policy,
+        node_traffic_policies,
         health_checks: Some(crate::service::health_check::load_targets(db).await),
     })
 }
@@ -607,14 +605,20 @@ pub async fn import(
         }
     }
 
-    if let Some(policy) = &backup.traffic_policy {
-        let normalized = policy
+    for entry in &backup.node_traffic_policies {
+        let normalized = entry
+            .policy
             .clone()
             .normalized()
-            .map_err(|e| format!("恢复流量控制策略失败：{e}"))?;
-        crate::service::traffic_control::save_policy(db, &normalized)
-            .await
-            .map_err(|e| format!("保存流量控制策略失败：{e}"))?;
+            .map_err(|e| format!("恢复节点流量控制策略失败：{e}"))?;
+        crate::service::traffic_control::save_policy(
+            db,
+            entry.group_id,
+            &entry.node_id,
+            &normalized,
+        )
+        .await
+        .map_err(|e| format!("保存节点流量控制策略失败：{e}"))?;
     }
     if let Some(targets) = &backup.health_checks {
         let normalized = crate::service::health_check::normalize_targets(targets)

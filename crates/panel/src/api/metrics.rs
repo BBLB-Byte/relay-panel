@@ -219,35 +219,41 @@ async fn render(state: &AppState) -> String {
         }
     }
 
-    if let Ok(view) = crate::service::traffic_control::get_view(state.db.as_ref()).await {
+    if let Ok(nodes) = crate::service::traffic_control::list_nodes(state.db.as_ref()).await {
         out.push_str("# TYPE relay_panel_traffic_control_enabled gauge\n");
-        push_metric(
-            &mut out,
-            "relay_panel_traffic_control_enabled",
-            &[],
-            if view.policy.enabled { "1" } else { "0" },
-        );
         out.push_str("# TYPE relay_panel_traffic_control_used_bytes gauge\n");
-        push_metric(
-            &mut out,
-            "relay_panel_traffic_control_used_bytes",
-            &[],
-            &view.usage.used_bytes.to_string(),
-        );
         out.push_str("# TYPE relay_panel_traffic_control_limit_bytes gauge\n");
-        push_metric(
-            &mut out,
-            "relay_panel_traffic_control_limit_bytes",
-            &[],
-            &view.policy.limit_bytes.max(0).to_string(),
-        );
         out.push_str("# TYPE relay_panel_traffic_control_over_limit gauge\n");
-        push_metric(
-            &mut out,
-            "relay_panel_traffic_control_over_limit",
-            &[],
-            if view.usage.over_limit { "1" } else { "0" },
-        );
+        for n in &nodes {
+            let labels = [
+                ("group_id", n.group_id.to_string()),
+                ("node_id", n.node_id.clone()),
+            ];
+            push_metric(
+                &mut out,
+                "relay_panel_traffic_control_enabled",
+                &labels,
+                if n.policy.enabled { "1" } else { "0" },
+            );
+            push_metric(
+                &mut out,
+                "relay_panel_traffic_control_used_bytes",
+                &labels,
+                &n.usage.used_bytes.to_string(),
+            );
+            push_metric(
+                &mut out,
+                "relay_panel_traffic_control_limit_bytes",
+                &labels,
+                &n.policy.limit_bytes.max(0).to_string(),
+            );
+            push_metric(
+                &mut out,
+                "relay_panel_traffic_control_over_limit",
+                &labels,
+                if n.usage.over_limit { "1" } else { "0" },
+            );
+        }
     }
 
     if let Ok(count) = state.db.count_audit_log(None).await {

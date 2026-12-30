@@ -98,6 +98,17 @@ impl ListenerFingerprint {
     }
 }
 
+/// v1.5.0: the tighter of a rule's own cap and the quota-throttle cap.
+/// `None` = unlimited on that side.
+fn tighter(rule: Option<u64>, quota: Option<u64>) -> Option<u64> {
+    match (rule, quota) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (None, Some(b)) => Some(b),
+        (Some(a), None) => Some(a),
+        (None, None) => None,
+    }
+}
+
 struct ManagedListener {
     handle: JoinHandle<()>,
     fingerprint: ListenerFingerprint,
@@ -151,6 +162,12 @@ pub struct ForwarderManager {
     /// drain, and a config push arriving then would otherwise rebind the very
     /// ports shutdown just closed.
     shutting_down: bool,
+    /// v1.5.0: node-level traffic quota — while paused, every listener stays
+    /// closed and `apply_config` only remembers the latest config.
+    quota_paused: bool,
+    /// v1.5.0: while over the cap with action=throttle, these caps (bytes/sec)
+    /// are applied on top of each listener's own limits (min of the two).
+    quota_throttle: Option<(Option<u64>, Option<u64>)>,
     /// node-v1.2.12: where the panel's latency probe plan goes. Every config
     /// path (cache at startup, HTTP poll, WS snapshot, WS re-fetch) ends in
     /// `apply_config`, so handing the plan over there covers them all.
@@ -171,6 +188,8 @@ impl ForwarderManager {
             listen_ipv6: "::".into(),
             source_ipv4: None,
             shutting_down: false,
+            quota_paused: false,
+            quota_throttle: None,
             latency: None,
         }
     }
@@ -199,6 +218,63 @@ impl ForwarderManager {
             let _ = (&mut { handle }).await;
         }
         closed
+    }
+
+    /// v1.5.0: apply the node-level traffic quota decision.
+    ///
+    /// `paused` closes every listener (live connections keep running, their
+    /// tasks are detached — same semantics as `stop_accepting`, but reversible).
+    /// `throttle_*` cap every rule's rates; `None` clears the overlay. When the
+    /// state changes the cached config is re-applied, which rebuilds listeners
+    /// with the new fingerprints (either from empty after a pause, or with
+    /// adjusted rate limits when only the throttle changed).
+    pub async fn set_quota_enforcement(
+        &mut self,
+        paused: bool,
+        throttle_upload_bps: Option<u64>,
+        throttle_download_bps: Option<u64>,
+    ) {
+        let throttle = (throttle_upload_bps.is_some() || throttle_download_bps.is_some())
+            .then_some((throttle_upload_bps, throttle_download_bps));
+        if self.quota_paused == paused && self.quota_throttle == throttle {
+            return;
+        }
+        self.quota_paused = paused;
+        self.quota_throttle = throttle;
+        if self.shutting_down {
+            return;
+        }
+        if paused {
+            let closed = self.listeners.len();
+            for (_, m) in self.listeners.drain() {
+                let handle = m.handle;
+                handle.abort();
+                let _ = (&mut { handle }).await;
+            }
+            tracing::warn!(
+                "traffic quota: pausing this node — closed {} listener(s)",
+                closed
+            );
+            return;
+        }
+        if let Some(cfg) = self.last_config.clone() {
+            self.apply_config(&cfg).await;
+            tracing::info!("traffic quota: enforcement updated; listeners reconciled");
+        }
+    }
+
+    /// v1.5.0: clone `config` with the active quota throttle overlaid on every
+    /// listener's own rate limits (the tighter of the two wins).
+    fn effective_config(&self, config: &NodeConfigResponse) -> NodeConfigResponse {
+        let Some((up_cap, down_cap)) = self.quota_throttle else {
+            return config.clone();
+        };
+        let mut out = config.clone();
+        for l in &mut out.listeners {
+            l.upload_limit_bps = tighter(l.upload_limit_bps, up_cap);
+            l.download_limit_bps = tighter(l.download_limit_bps, down_cap);
+        }
+        out
     }
 
     /// v1.0.4: configure dual-stack listen and outbound source.
@@ -278,12 +354,22 @@ impl ForwarderManager {
             tracing::debug!("apply_config: ignored, node is shutting down");
             return;
         }
+        // v1.5.0: always remember the unthrottled config — restart_rule and the
+        // quota throttle both rebuild from it.
+        self.last_config = Some(config.clone());
         // The probe plan is independent of the listeners below: hand it over
         // first, so a listener that fails to bind never keeps the monitor on an
         // old plan.
         if let Some(monitor) = &self.latency {
             monitor.set_plan(config.latency.clone());
         }
+        if self.quota_paused {
+            tracing::debug!("apply_config: traffic quota pause active; listeners stay closed");
+            return;
+        }
+        // v1.5.0: an active throttle overlays its caps on every rule's limits.
+        let effective = self.effective_config(config);
+        let config = &effective;
         // ── Step 1: recover dead listeners ──
         // v0.3.6: a listener task that exited (bind failure, unrecoverable
         // error, or the v0.3.5 "instant accept error killed the task" bug) left
@@ -845,10 +931,6 @@ impl ForwarderManager {
         // connections outlive it would forward bytes nobody accounts for.
         self.rule_runtime
             .retain(|rule_id, _| desired_rule_ids.contains(rule_id));
-
-        // v1.2.0: remember the applied config so restart_rule can rebuild a
-        // rule's listeners from it without a round-trip to the panel.
-        self.last_config = Some(config.clone());
     }
 
     /// v1.2.0: restart ONE rule — drop every connection it is currently

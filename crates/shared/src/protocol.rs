@@ -643,6 +643,100 @@ pub struct TrafficEntry {
     pub download: u64,
 }
 
+/// v1.5.0: per-node traffic quota policy.
+///
+/// Every node (the server behind `node_status:{group_id}:{node_id}`) owns its
+/// own policy. The node accumulates its own upload/download bytes locally and
+/// enforces the action itself, so several servers sharing one group never
+/// affect each other: one node going over its cap does not touch its peers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct NodeTrafficPolicy {
+    pub enabled: bool,
+    /// Billing period: `daily` (UTC calendar day) or `monthly` (UTC month).
+    pub period: String,
+    /// Metering mode: `both` (upload + download), `upload` (upload only) or
+    /// `download` (download only).
+    pub count_mode: String,
+    /// Cap in bytes. 0 = unlimited.
+    pub limit_bytes: i64,
+    /// Action when over the cap: `pause`, `throttle` or `notify`.
+    pub action: String,
+    pub throttle_upload_mbps: i32,
+    pub throttle_download_mbps: i32,
+    /// Panel-issued reset token: when it changes the node clears its counter.
+    pub reset_nonce: String,
+}
+
+impl Default for NodeTrafficPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            period: "monthly".into(),
+            count_mode: "both".into(),
+            limit_bytes: 0,
+            action: "pause".into(),
+            throttle_upload_mbps: 0,
+            throttle_download_mbps: 0,
+            reset_nonce: String::new(),
+        }
+    }
+}
+
+impl NodeTrafficPolicy {
+    pub fn normalized(mut self) -> Result<Self, String> {
+        self.period = self.period.trim().to_ascii_lowercase();
+        if !matches!(self.period.as_str(), "daily" | "monthly") {
+            return Err("统计周期只能是 daily 或 monthly".into());
+        }
+        self.count_mode = self.count_mode.trim().to_ascii_lowercase();
+        if !matches!(self.count_mode.as_str(), "both" | "upload" | "download") {
+            return Err(
+                "计量口径只能是 both（上下行合计）、upload（仅上行）或 download（仅下行）".into(),
+            );
+        }
+        self.action = self.action.trim().to_ascii_lowercase();
+        if !matches!(self.action.as_str(), "pause" | "throttle" | "notify") {
+            return Err("超额动作只能是 pause、throttle 或 notify".into());
+        }
+        if self.limit_bytes < 0 {
+            return Err("流量上限不能为负数".into());
+        }
+        if self.enabled && self.limit_bytes == 0 {
+            return Err("启用流量控制时必须设置大于 0 的流量上限".into());
+        }
+        if !(0..=1_000_000).contains(&self.throttle_upload_mbps)
+            || !(0..=1_000_000).contains(&self.throttle_download_mbps)
+        {
+            return Err("限速值必须在 0 到 1000000 Mbps 之间".into());
+        }
+        if self.action == "throttle"
+            && self.enabled
+            && self.throttle_upload_mbps == 0
+            && self.throttle_download_mbps == 0
+        {
+            return Err("限速动作至少需要设置上行或下行限速".into());
+        }
+        Ok(self)
+    }
+
+    /// Convert (upload, download) bytes to billable bytes under `count_mode`.
+    pub fn billable(&self, upload: u64, download: u64) -> u64 {
+        match self.count_mode.as_str() {
+            "upload" => upload,
+            "download" => download,
+            _ => upload.saturating_add(download),
+        }
+    }
+
+    pub fn period_key(&self, now: chrono::DateTime<chrono::Utc>) -> String {
+        match self.period.as_str() {
+            "daily" => now.format("%Y-%m-%d").to_string(),
+            _ => now.format("%Y-%m").to_string(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StatusReport {
     pub cpu_usage: f32,
@@ -777,6 +871,19 @@ pub struct StatusReport {
     /// connection page shows nothing for them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<ConnectionSnapshot>,
+    /// v1.5.0: this node's metered usage for the current quota period (bytes,
+    /// already converted with the policy's count_mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_used_bytes: Option<u64>,
+    /// v1.5.0: period key of the usage above (`YYYY-MM-DD` or `YYYY-MM`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_period_key: Option<String>,
+    /// v1.5.0: current quota cap in bytes (0 = no quota active).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_limit_bytes: Option<i64>,
+    /// v1.5.0: whether this node has crossed its quota in this period.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_over_limit: Option<bool>,
 }
 
 /// One live forwarded connection in a [StatusReport]. Reported by nodes that

@@ -2,6 +2,18 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-30：节点级流量控制（面板 v1.5.0 / 节点 node-v1.5.0）
+
+- 重做流量控制：旧版是「整个面板一个上限，汇总所有节点上报后暂停/限速全部规则」，一个分组挂多台服务器时会互相牵连。新版改为**按节点设置、在节点端计量并执行**：每台节点（`node_status:{group_id}:{node_id}`）独立一份策略，同一分组下的多台服务器互不影响。
+- 新增计量口径 `count_mode`：`both`（上下行合计）、`download`（仅下行）、`upload`（仅上行）。
+- 节点每轮同步从 `GET /api/v1/node/traffic-policy`（节点 token + `X-Node-Id`）拉取自己的策略，使用 `TrafficCounter` 的进程内累计总量在本地计量，按日 / 按月（UTC）自动归零；已用流量持久化到节点状态目录的 `traffic-quota.json`，重启不丢配额。
+- 超额动作：`pause`（关闭该节点全部监听，已有连接继续跑）、`throttle`（在该节点所有规则自身限速之上叠加更严格的配额限速）、`notify`（只上报状态）。管理员重置会轮换策略里的 `reset_nonce`，节点下一次同步清零本地计数。
+- 面板接口：`GET /api/v1/admin/traffic-control` 返回节点列表 + 策略 + 节点上报的用量；`PUT /api/v1/admin/traffic-control/{group_id}/{node_id}` 保存策略；`POST /api/v1/admin/traffic-control/{group_id}/{node_id}/reset` 重置用量。删除旧的全局 `PUT /api/v1/admin/traffic-control` 与 `/reset`。
+- 节点状态上报新增可选字段 `quota_used_bytes` / `quota_period_key` / `quota_limit_bytes` / `quota_over_limit`；`/metrics` 的流量控制指标改为按 `group_id` + `node_id` 标签输出。
+- 配置备份改为导出 / 恢复全部节点策略（旧备份中的全局 `traffic_policy` 字段被忽略）。
+- 前端 `/traffic-control` 页面重写为节点列表：显示分组、节点标签 / ID、在线状态、策略标签、本周期已用进度；每台节点可单独「设置」或「重置」。
+- 版本更新：面板 `1.5.0`、节点 `1.5.0`（`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`crates/node/Cargo.toml`、`scripts/relay-node-install.sh`、`docker-compose.release.yaml`、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`）。
+
 ## 2026-12-30：发布 1.4.1（面板）
 
 - 面板版本更新为 `1.4.1`：`crates/panel/Cargo.toml`、`crates/panel/src/config.rs`、`docker-compose.release.yaml` 面板镜像标签、`Cargo.lock`、`README.md`、`docs/DEPLOYMENT.md`；节点保持 `node-v1.4.0`。

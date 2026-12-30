@@ -1,8 +1,8 @@
-import { Alert, Button, Card, Descriptions, Form, InputNumber, message, Modal, Popconfirm, Progress, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Form, InputNumber, message, Modal, Popconfirm, Progress, Select, Space, Switch, Table, Tag, Typography } from 'antd';
 import { EditOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useState } from 'react';
 import api from '../api/client';
-import type { ApiEnvelope, TrafficControlView, TrafficPolicy } from '../api/types';
+import type { ApiEnvelope, NodeTrafficPolicy, NodeTrafficView, TrafficControlOverview } from '../api/types';
 import { useI18n } from '../i18n/context';
 import { formatBytes } from '../utils/format';
 
@@ -12,6 +12,7 @@ const GB = 1024 ** 3;
 interface PolicyForm {
   enabled: boolean;
   period: 'daily' | 'monthly';
+  count_mode: 'both' | 'upload' | 'download';
   limit_gb: number;
   action: 'pause' | 'throttle' | 'notify';
   throttle_upload_mbps: number;
@@ -22,21 +23,21 @@ export default function TrafficControl() {
   const { t } = useI18n();
   const [form] = Form.useForm<PolicyForm>();
   const action = Form.useWatch('action', form);
-  const [view, setView] = useState<TrafficControlView | null>(null);
+  const [nodes, setNodes] = useState<NodeTrafficView[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [editing, setEditing] = useState<NodeTrafficView | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.get<unknown, ApiEnvelope<TrafficControlView>>('/admin/traffic-control');
+      const res = await api.get<unknown, ApiEnvelope<TrafficControlOverview>>('/admin/traffic-control');
       if (res.code !== 0 || !res.data) {
         message.error(res.message || t('trafficControlLoadFailed'));
         return;
       }
-      setView(res.data);
+      setNodes(res.data.nodes ?? []);
     } catch {
       message.error(t('trafficControlLoadFailed'));
     } finally {
@@ -54,40 +55,50 @@ export default function TrafficControl() {
     period === 'daily' ? t('trafficPeriodDaily') : t('trafficPeriodMonthly')
   );
 
-  const actionLabel = (value: string) => {
-    if (value === 'pause') return t('trafficActionPause');
-    if (value === 'throttle') return t('trafficActionThrottle');
-    return t('trafficActionNotify');
+  const countLabel = (mode: string) => {
+    if (mode === 'upload') return t('trafficCountUpload');
+    if (mode === 'download') return t('trafficCountDownload');
+    return t('trafficCountBoth');
   };
 
-  const openEdit = () => {
-    const policy = view?.policy;
+  const actionLabel = (value: string) => {
+    if (value === 'pause') return t('trafficActionPauseNode');
+    if (value === 'throttle') return t('trafficActionThrottleNode');
+    return t('trafficActionNotifyNode');
+  };
+
+  const openEdit = (node: NodeTrafficView) => {
+    const p = node.policy;
+    setEditing(node);
     form.setFieldsValue({
-      enabled: policy?.enabled ?? false,
-      period: policy?.period ?? 'monthly',
-      limit_gb: policy && policy.limit_bytes > 0
-        ? Number((policy.limit_bytes / GB).toFixed(4))
-        : 10,
-      action: policy?.action ?? 'pause',
-      throttle_upload_mbps: policy?.throttle_upload_mbps ?? 0,
-      throttle_download_mbps: policy?.throttle_download_mbps ?? 0,
+      enabled: p.enabled,
+      period: p.period || 'monthly',
+      count_mode: p.count_mode || 'both',
+      limit_gb: p.limit_bytes > 0 ? Number((p.limit_bytes / GB).toFixed(4)) : 10,
+      action: p.action || 'pause',
+      throttle_upload_mbps: p.throttle_upload_mbps ?? 0,
+      throttle_download_mbps: p.throttle_download_mbps ?? 0,
     });
     setModalOpen(true);
   };
 
   const savePolicy = async () => {
+    if (!editing || !editing.node_id) return;
     try {
       const values = await form.validateFields();
       setSaving(true);
-      const policy: TrafficPolicy = {
+      const policy: NodeTrafficPolicy = {
         enabled: values.enabled,
         period: values.period,
+        count_mode: values.count_mode,
         limit_bytes: Math.max(0, Math.round((values.limit_gb ?? 0) * GB)),
         action: values.action,
         throttle_upload_mbps: Math.max(0, Math.round(values.throttle_upload_mbps ?? 0)),
         throttle_download_mbps: Math.max(0, Math.round(values.throttle_download_mbps ?? 0)),
+        reset_nonce: editing.policy.reset_nonce ?? '',
       };
-      const res = await api.put<unknown, ApiEnvelope<TrafficPolicy>>('/admin/traffic-control', policy);
+      const path = `/admin/traffic-control/${editing.group_id}/${encodeURIComponent(editing.node_id)}`;
+      const res = await api.put<unknown, ApiEnvelope<NodeTrafficPolicy>>(path, policy);
       if (res.code !== 0) {
         message.error(res.message || t('trafficControlSaveFailed'));
         return;
@@ -103,10 +114,10 @@ export default function TrafficControl() {
     }
   };
 
-  const resetUsage = async () => {
-    setResetting(true);
+  const resetUsage = async (node: NodeTrafficView) => {
     try {
-      const res = await api.post<unknown, ApiEnvelope<null>>('/admin/traffic-control/reset');
+      const path = `/admin/traffic-control/${node.group_id}/${encodeURIComponent(node.node_id)}/reset`;
+      const res = await api.post<unknown, ApiEnvelope<NodeTrafficPolicy>>(path);
       if (res.code !== 0) {
         message.error(res.message || t('trafficControlResetFailed'));
         return;
@@ -115,144 +126,168 @@ export default function TrafficControl() {
       await load();
     } catch {
       message.error(t('trafficControlResetFailed'));
-    } finally {
-      setResetting(false);
     }
   };
 
-  const policy = view?.policy;
-  const usage = view?.usage;
-  const pct = policy && usage && policy.limit_bytes > 0
-    ? Math.min(100, Math.round((usage.used_bytes / policy.limit_bytes) * 1000) / 10)
-    : 0;
+  const percent = (n: NodeTrafficView) => {
+    const limit = n.policy.enabled ? n.policy.limit_bytes : 0;
+    if (limit <= 0) return 0;
+    return Math.min(100, Math.round((n.usage.used_bytes / limit) * 1000) / 10);
+  };
+
+  const columns = [
+    {
+      title: t('trafficNode'),
+      key: 'node',
+      render: (_: unknown, n: NodeTrafficView) => (
+        <Space direction="vertical" size={0}>
+          <Space size={6}>
+            <Text strong>{n.node_label || n.group_name}</Text>
+            <Tag color={n.online ? 'green' : 'default'}>
+              {n.online ? t('trafficNodeOnline') : t('trafficNodeOffline')}
+            </Tag>
+          </Space>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {n.group_name} · {n.node_id || '-'}
+          </Text>
+        </Space>
+      ),
+    },
+    {
+      title: t('trafficPolicySet'),
+      key: 'policy',
+      render: (_: unknown, n: NodeTrafficView) => {
+        if (!n.policy.enabled) return <Tag>{t('trafficPolicyUnset')}</Tag>;
+        return (
+          <Space size={[4, 4]} wrap>
+            <Tag color="blue">{periodLabel(n.policy.period)}</Tag>
+            <Tag>{countLabel(n.policy.count_mode)}</Tag>
+            <Tag color="orange">{formatBytes(n.policy.limit_bytes)}</Tag>
+            <Tag color={n.policy.action === 'notify' ? 'default' : 'red'}>{actionLabel(n.policy.action)}</Tag>
+            {n.usage.over_limit && <Tag color="red">{t('trafficOverLimit')}</Tag>}
+          </Space>
+        );
+      },
+    },
+    {
+      title: t('trafficUsed'),
+      key: 'usage',
+      render: (_: unknown, n: NodeTrafficView) => {
+        const limit = n.policy.enabled ? n.policy.limit_bytes : 0;
+        return (
+          <Space direction="vertical" size={2} style={{ minWidth: 180 }}>
+            <Text>
+              {limit > 0
+                ? t('trafficUsedOf').replace('{used}', formatBytes(n.usage.used_bytes)).replace('{limit}', formatBytes(limit))
+                : formatBytes(n.usage.used_bytes)}
+            </Text>
+            {limit > 0 && (
+              <Progress
+                percent={percent(n)}
+                size="small"
+                status={n.usage.over_limit ? 'exception' : 'normal'}
+                showInfo={false}
+              />
+            )}
+            {n.usage.period_key && <Text type="secondary" style={{ fontSize: 12 }}>{n.usage.period_key}</Text>}
+          </Space>
+        );
+      },
+    },
+    {
+      title: '',
+      key: 'actions',
+      width: 190,
+      render: (_: unknown, n: NodeTrafficView) => (
+        <Space>
+          <Button size="small" icon={<EditOutlined />} disabled={!n.node_id} onClick={() => openEdit(n)}>
+            {t('trafficControlEdit')}
+          </Button>
+          <Popconfirm
+            title={t('trafficResetConfirm2')}
+            onConfirm={() => void resetUsage(n)}
+            disabled={!n.node_id}
+          >
+            <Button size="small" disabled={!n.node_id}>{t('trafficReset')}</Button>
+          </Popconfirm>
+        </Space>
+      ),
+    },
+  ];
 
   return (
     <Card
       title={<Space><ThunderboltOutlined />{t('trafficControl')}</Space>}
-      loading={loading && !view}
-      extra={(
-        <Space>
-          <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>{t('refresh')}</Button>
-          <Button type="primary" icon={<EditOutlined />} onClick={openEdit}>{t('trafficControlEdit')}</Button>
-        </Space>
-      )}
+      loading={loading && nodes.length === 0}
+      extra={<Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>{t('refresh')}</Button>}
     >
-      <Alert type="info" showIcon message={t('trafficControlIntro')} style={{ marginBottom: 16 }} />
-
-      {view && policy && usage && (
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <Space wrap size={8}>
-            <Tag color={policy.enabled ? 'blue' : 'default'}>
-              {policy.enabled ? t('trafficEnabled') : t('trafficDisabled')}
-            </Tag>
-            {usage.over_limit && <Tag color="orange">{t('trafficOverLimit')}</Tag>}
-            {view.rules_paused > 0 && <Tag color="red">{t('trafficPausedCount').replace('{count}', String(view.rules_paused))}</Tag>}
-          </Space>
-
-          <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
-            <Descriptions.Item label={t('trafficStatus')}>
-              {policy.enabled ? t('trafficEnabled') : t('trafficDisabled')}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficPeriod')}>
-              {periodLabel(policy.period)}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficAction')}>
-              {actionLabel(policy.action)}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficUsed')}>
-              {formatBytes(usage.used_bytes)}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficLimit')}>
-              {policy.limit_bytes > 0 ? formatBytes(policy.limit_bytes) : t('trafficUnlimited')}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficPeriodKey')}>
-              {usage.period_key}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficRulesCount')}>
-              {view.rules_total} / {t('trafficRulesPaused')} {view.rules_paused}
-            </Descriptions.Item>
-            <Descriptions.Item label={t('trafficLastExceeded')} span={2}>
-              {usage.last_exceeded_at || t('never')}
-            </Descriptions.Item>
-          </Descriptions>
-
-          {policy.limit_bytes > 0 && (
-            <div>
-              <Progress
-                percent={pct}
-                status={usage.over_limit ? 'exception' : 'normal'}
-                format={(p) => `${p ?? 0}%`}
-              />
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                {formatBytes(usage.used_bytes)} / {formatBytes(policy.limit_bytes)}
-              </Text>
-            </div>
-          )}
-
-          {policy.enabled && policy.action === 'throttle' && (
-            <Text type="secondary">
-              {t('trafficThrottleSummary')
-                .replace('{up}', String(policy.throttle_upload_mbps))
-                .replace('{down}', String(policy.throttle_download_mbps))}
-            </Text>
-          )}
-
-          <Space>
-            <Popconfirm
-              title={t('trafficResetConfirm')}
-              okText={t('confirm')}
-              cancelText={t('cancel')}
-              onConfirm={resetUsage}
-            >
-              <Button loading={resetting}>{t('trafficReset')}</Button>
-            </Popconfirm>
-          </Space>
-        </Space>
-      )}
-
+      <Alert type="info" showIcon message={t('trafficControlIntro2')} style={{ marginBottom: 16 }} />
+      <Table<NodeTrafficView>
+        rowKey={(n) => `${n.group_id}:${n.node_id}`}
+        dataSource={nodes}
+        columns={columns}
+        pagination={false}
+        locale={{ emptyText: t('trafficNodesEmpty') }}
+      />
       <Modal
-        title={t('trafficControlEdit')}
+        title={editing ? `${t('trafficControlEdit')} · ${editing.node_label || editing.group_name}` : t('trafficControlEdit')}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => void savePolicy()}
+        confirmLoading={saving}
         okText={t('save')}
         cancelText={t('cancel')}
-        confirmLoading={saving}
+        destroyOnClose
       >
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" style={{ marginTop: 12 }}>
           <Form.Item name="enabled" label={t('trafficEnable')} valuePropName="checked">
             <Switch />
           </Form.Item>
-          <Form.Item name="period" label={t('trafficPeriod')} rules={[{ required: true }]}>
-            <Select options={[
-              { value: 'daily', label: t('trafficPeriodDaily') },
-              { value: 'monthly', label: t('trafficPeriodMonthly') },
-            ]} />
+          <Form.Item name="period" label={t('trafficPeriod')}>
+            <Select
+              options={[
+                { value: 'daily', label: t('trafficPeriodDaily') },
+                { value: 'monthly', label: t('trafficPeriodMonthly') },
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="count_mode" label={t('trafficCountMode')}>
+            <Select
+              options={[
+                { value: 'both', label: t('trafficCountBoth') },
+                { value: 'download', label: t('trafficCountDownload') },
+                { value: 'upload', label: t('trafficCountUpload') },
+              ]}
+            />
           </Form.Item>
           <Form.Item
             name="limit_gb"
             label={t('trafficLimit')}
-            extra={t('trafficLimitHint')}
+            extra={t('trafficLimitHint2')}
             rules={[{ required: true, message: t('trafficLimitRequired') }]}
           >
-            <InputNumber min={0} step={0.1} precision={4} addonAfter="GB" style={{ width: 220 }} />
+            <InputNumber min={0} step={1} precision={4} style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="action" label={t('trafficAction')} rules={[{ required: true }]}>
-            <Select options={[
-              { value: 'pause', label: t('trafficActionPause') },
-              { value: 'throttle', label: t('trafficActionThrottle') },
-              { value: 'notify', label: t('trafficActionNotify') },
-            ]} />
+          <Form.Item name="action" label={t('trafficAction')}>
+            <Select
+              options={[
+                { value: 'pause', label: t('trafficActionPauseNode') },
+                { value: 'throttle', label: t('trafficActionThrottleNode') },
+                { value: 'notify', label: t('trafficActionNotifyNode') },
+              ]}
+            />
           </Form.Item>
           {action === 'throttle' && (
             <>
-              <Form.Item name="throttle_upload_mbps" label={t('trafficThrottleUpload')} rules={[{ required: true }]}>
-                <InputNumber min={0} addonAfter="Mbps" style={{ width: 220 }} />
-              </Form.Item>
-              <Form.Item name="throttle_download_mbps" label={t('trafficThrottleDownload')} rules={[{ required: true }]}>
-                <InputNumber min={0} addonAfter="Mbps" style={{ width: 220 }} />
-              </Form.Item>
-              <Text type="secondary" style={{ fontSize: 12 }}>{t('trafficThrottleHint')}</Text>
+              <Space size={12} style={{ width: '100%' }}>
+                <Form.Item name="throttle_upload_mbps" label={t('trafficThrottleUpload')}>
+                  <InputNumber min={0} step={1} style={{ width: 180 }} addonAfter="Mbps" />
+                </Form.Item>
+                <Form.Item name="throttle_download_mbps" label={t('trafficThrottleDownload')}>
+                  <InputNumber min={0} step={1} style={{ width: 180 }} addonAfter="Mbps" />
+                </Form.Item>
+              </Space>
+              <Text type="secondary" style={{ fontSize: 12 }}>{t('trafficThrottleHint2')}</Text>
             </>
           )}
         </Form>

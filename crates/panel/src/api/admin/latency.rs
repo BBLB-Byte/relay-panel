@@ -1324,6 +1324,11 @@ mod tests {
             tcp_connections: None,
             udp_connections: None,
             connections: Vec::new(),
+
+            quota_used_bytes: None,
+            quota_period_key: None,
+            quota_limit_bytes: None,
+            quota_over_limit: None,
         };
         let mut headers = axum::http::HeaderMap::new();
         headers.insert("Authorization", "Bearer tok-5".parse().unwrap());
@@ -1451,6 +1456,10 @@ mod tests {
             tcp_connections: None,
             udp_connections: None,
             connections: Vec::new(),
+            quota_used_bytes: None,
+            quota_period_key: None,
+            quota_limit_bytes: None,
+            quota_over_limit: None,
         }
     }
 

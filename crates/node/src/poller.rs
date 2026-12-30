@@ -1,5 +1,7 @@
 use crate::config::NodeConfig;
-use relay_shared::protocol::{NodeConfigResponse, CONFIG_PROTOCOL_VERSION};
+use relay_shared::protocol::{
+    ApiResponse, NodeConfigResponse, NodeTrafficPolicy, CONFIG_PROTOCOL_VERSION,
+};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -101,6 +103,38 @@ pub async fn fetch_config(config: &NodeConfig) -> FetchResult {
             FetchResult::Transient
         }
     }
+}
+
+/// v1.5.0: where the node keeps a small state file (config cache, node id,
+/// traffic-quota state). Same directory logic as the config cache.
+pub(crate) fn state_file(name: &str) -> PathBuf {
+    state_dir(std::env::var_os("RELAY_NODE_DIR")).join(name)
+}
+
+/// v1.5.0: fetch THIS node's traffic quota policy from the panel.
+///
+/// Returns `None` on any failure (network, non-2xx, bad body) so the caller
+/// keeps enforcing the last policy it knew instead of silently dropping to
+/// "unlimited" during a panel blip. A stored policy always comes back as
+/// `Some` (the panel returns the disabled default when none is configured).
+pub async fn fetch_traffic_policy(config: &NodeConfig, node_id: &str) -> Option<NodeTrafficPolicy> {
+    let url = format!("{}/api/v1/node/traffic-policy", config.panel_url);
+    let resp = http_client()
+        .get(&url)
+        .header("Authorization", format!("Bearer {}", config.token))
+        .header("X-Node-Id", node_id)
+        .timeout(std::time::Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: ApiResponse<NodeTrafficPolicy> = resp.json().await.ok()?;
+    if body.code != 0 {
+        return None;
+    }
+    body.data
 }
 
 /// Load cached config from config-cache.json.

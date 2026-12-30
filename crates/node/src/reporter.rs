@@ -23,17 +23,19 @@ type RuleCounters = Arc<(AtomicU64, AtomicU64)>;
 /// adds — no lock, no `await` — so a copy loop can report every chunk the
 /// instant it moves instead of batching until the connection closes.
 #[derive(Clone)]
-pub struct RuleCounterHandle(RuleCounters);
+pub struct RuleCounterHandle(RuleCounters, Arc<(AtomicU64, AtomicU64)>);
 
 impl RuleCounterHandle {
     /// client → target.
     pub fn add_upload(&self, n: u64) {
         self.0 .0.fetch_add(n, Ordering::Relaxed);
+        self.1 .0.fetch_add(n, Ordering::Relaxed);
     }
 
     /// target → client.
     pub fn add_download(&self, n: u64) {
         self.0 .1.fetch_add(n, Ordering::Relaxed);
+        self.1 .1.fetch_add(n, Ordering::Relaxed);
     }
 }
 
@@ -66,6 +68,10 @@ pub struct TrafficCounter {
     /// lets the panel tell (it acknowledges a known id without billing it
     /// again). See [`ReportState`].
     report_lock: tokio::sync::Mutex<ReportState>,
+    /// v1.5.0: monotonic (upload, download) totals since this process started.
+    /// Never reset by a report commit, so the node-local traffic quota can
+    /// meter its own usage without depending on the panel round-trip.
+    totals: Arc<(AtomicU64, AtomicU64)>,
 }
 
 /// v1.2.12: what one traffic report hands to the next, behind
@@ -85,10 +91,21 @@ impl TrafficCounter {
         Self {
             data: Arc::new(RwLock::new(HashMap::new())),
             report_lock: tokio::sync::Mutex::new(ReportState::default()),
+            totals: Arc::new((AtomicU64::new(0), AtomicU64::new(0))),
         }
     }
 
+    /// v1.5.0: cumulative (upload, download) bytes since process start.
+    pub fn totals(&self) -> (u64, u64) {
+        (
+            self.totals.0.load(Ordering::Relaxed),
+            self.totals.1.load(Ordering::Relaxed),
+        )
+    }
+
     pub async fn add(&self, rule_id: i64, upload: u64, download: u64) {
+        self.totals.0.fetch_add(upload, Ordering::Relaxed);
+        self.totals.1.fetch_add(download, Ordering::Relaxed);
         // Fast path: rule already present → shared read lock + atomic add.
         {
             let map = self.data.read().await;
@@ -132,7 +149,7 @@ impl TrafficCounter {
         {
             let map = self.data.read().await;
             if let Some(c) = map.get(&rule_id) {
-                return RuleCounterHandle(c.clone());
+                return RuleCounterHandle(c.clone(), self.totals.clone());
             }
         }
         let mut map = self.data.write().await;
@@ -140,7 +157,7 @@ impl TrafficCounter {
             .entry(rule_id)
             .or_insert_with(|| Arc::new((AtomicU64::new(0), AtomicU64::new(0))))
             .clone();
-        RuleCounterHandle(c)
+        RuleCounterHandle(c, self.totals.clone())
     }
 
     /// Take a snapshot and return a guard whose `commit()` subtracts exactly
@@ -1353,6 +1370,7 @@ impl NodeMetrics {
 /// the panel. Every new field is independent of the WebSocket control channel
 /// — this runs on the plain-HTTP poll loop, so it keeps reporting even if WS
 /// is down. Failures are logged, never crash.
+#[allow(clippy::too_many_arguments)] // v1.5.0: quota joins the existing status inputs
 pub async fn report_status(
     config: &NodeConfig,
     metrics: &Arc<NodeMetrics>,
@@ -1361,6 +1379,7 @@ pub async fn report_status(
     node_id: &str,
     listener_errors: Vec<ListenerError>,
     latency: &crate::latency::LatencyMonitor,
+    quota: Option<&crate::quota::QuotaStatus>,
 ) {
     let snap = metrics.snapshot().await;
     let active_connections = connections.current().await;
@@ -1426,6 +1445,11 @@ pub async fn report_status(
         tcp_connections,
         udp_connections,
         connections: connection_list,
+        // v1.5.0: node-local traffic quota usage (enforced by the node itself).
+        quota_used_bytes: quota.map(|q| q.used_bytes),
+        quota_period_key: quota.map(|q| q.period_key.clone()),
+        quota_limit_bytes: quota.map(|q| q.limit_bytes),
+        quota_over_limit: quota.map(|q| q.over_limit),
     };
 
     // debug, not info: this runs every poll cycle (default 10s). Keeping it
