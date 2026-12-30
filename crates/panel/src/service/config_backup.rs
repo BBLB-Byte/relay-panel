@@ -32,6 +32,7 @@ pub struct ConfigBackup {
     pub notify: Option<notify::NotifyConfig>,
     pub latency: Vec<LatencyBackup>,
     pub traffic_policy: Option<crate::service::traffic_control::TrafficPolicy>,
+    pub health_checks: Option<Vec<crate::service::health_check::HealthCheckTarget>>,
 }
 
 impl Default for ConfigBackup {
@@ -48,6 +49,7 @@ impl Default for ConfigBackup {
             notify: None,
             latency: Vec::new(),
             traffic_policy: None,
+            health_checks: None,
         }
     }
 }
@@ -168,6 +170,7 @@ pub async fn export(db: &dyn Repository, include_secrets: bool) -> Result<Config
         notify,
         latency: latency_out,
         traffic_policy,
+        health_checks: Some(crate::service::health_check::load_targets(db).await),
     })
 }
 
@@ -612,6 +615,13 @@ pub async fn import(
         crate::service::traffic_control::save_policy(db, &normalized)
             .await
             .map_err(|e| format!("保存流量控制策略失败：{e}"))?;
+    }
+    if let Some(targets) = &backup.health_checks {
+        let normalized = crate::service::health_check::normalize_targets(targets)
+            .map_err(|e| format!("恢复健康检查配置失败：{e}"))?;
+        crate::service::health_check::save_targets(db, &normalized)
+            .await
+            .map_err(|e| format!("保存健康检查配置失败：{e}"))?;
     }
     if let Some(site) = &backup.site {
         let sanitized = site.sanitized();

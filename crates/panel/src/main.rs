@@ -128,6 +128,7 @@ async fn main() {
     // v1.2.0: traffic-history retention. The history table has no FK, so this
     // sweeper is the only thing that ever deletes its rows.
     service::history_prune::spawn(state.clone());
+    service::health_check::spawn(state.clone());
 
     let app = app.with_state(state);
 

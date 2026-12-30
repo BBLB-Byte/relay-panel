@@ -59,6 +59,7 @@ export default function MainLayout() {
     { key: '/security-settings', label: t('securitySettings') },
     { key: '/backup-settings', label: t('backupSettings') },
     { key: '/traffic-control', label: t('trafficControl') },
+    { key: '/health-checks', label: t('healthChecks') },
     { key: '/audit-log', label: t('auditLog') },
   ];
   const adminOnlyItems = [
@@ -239,6 +240,7 @@ export default function MainLayout() {
     '/security-settings': t('securitySettings'),
     '/backup-settings': t('backupSettings'),
     '/traffic-control': t('trafficControl'),
+    '/health-checks': t('healthChecks'),
     '/audit-log': t('auditLog'),
   };
   const currentSectionLabel = flatNavLabels[selectedMenuKey] || '';

@@ -12,6 +12,7 @@ pub mod config_backup;
 pub mod diagnose;
 pub mod geoip;
 pub mod groups;
+pub mod health_check;
 pub mod middleware;
 pub mod node;
 pub mod notify;
@@ -107,7 +108,16 @@ pub fn routes() -> Router<AppState> {
             "/admin/security/sessions/{id}",
             axum::routing::delete(security::revoke_session),
         )
-        // Panel-wide traffic auto control.
+        // Panel-side health checks and node diagnostics.
+        .route(
+            "/admin/health-checks",
+            axum::routing::get(health_check::get_health_checks)
+                .put(health_check::save_health_checks),
+        )
+        .route(
+            "/admin/health-checks/{id}/run",
+            axum::routing::post(health_check::run_health_check),
+        ) // Panel-wide traffic auto control.
         .route(
             "/admin/traffic-control",
             axum::routing::get(traffic_control::get_traffic_control)

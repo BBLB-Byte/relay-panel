@@ -500,6 +500,49 @@ export interface TrafficControlView {
   rules_total: number;
   rules_paused: number;
 }
+export interface HealthCheckTarget {
+  id: string;
+  name: string;
+  kind: 'http' | 'https' | 'tcp' | 'udp';
+  target: string;
+  port: number | null;
+  interval_secs: number;
+  timeout_secs: number;
+  failure_threshold: number;
+  auto_restart_rule_id: number | null;
+  enabled: boolean;
+}
+
+export interface HealthCheckResult {
+  target_id: string;
+  checked_at: string;
+  success: boolean;
+  latency_ms: number | null;
+  status_code: number | null;
+  error: string | null;
+  consecutive_failures: number;
+  auto_restarted: boolean;
+}
+
+export interface NodeHealthDiagnostic {
+  node_id: string;
+  group_id: number;
+  group_name: string;
+  online: boolean;
+  last_seen: string | null;
+  offline_reason: string;
+  listener_errors: number;
+  node_version: string | null;
+  protocol_ok: boolean;
+  availability_7d_percent: number | null;
+  availability_7d_samples: number;
+}
+
+export interface HealthCheckOverview {
+  targets: HealthCheckTarget[];
+  results: HealthCheckResult[];
+  nodes: NodeHealthDiagnostic[];
+}
 
 // === v0.4.8: rule diagnosis ===  === v0.4.9: TCP-only + panel→ingress probe ===
 

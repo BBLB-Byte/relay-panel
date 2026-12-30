@@ -43,6 +43,8 @@ const ACTIONS = [
   'update_traffic_policy',
   'reset_traffic_period',
   'traffic_policy_exceeded',
+  'update_health_checks',
+  'health_auto_restart',
 ] as const;
 
 /** Actions that destroy something get a red tag, so a delete stands out when
@@ -129,6 +131,7 @@ export default function AuditLog() {
       if (id === 'notify') return t('auditTargetSettingsNotify');
       if (id === 'site') return t('auditTargetSettingsSite');
       if (id === 'backup') return t('auditTargetSettingsBackup');
+      if (id === 'health') return t('auditTargetSettingsHealth');
       return t('auditTargetSettings');
     }
     return id ? `${targetTypeLabel(type)} ${id}` : targetTypeLabel(type);
