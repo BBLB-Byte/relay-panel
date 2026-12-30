@@ -263,6 +263,10 @@ pub trait UserRepository: Send + Sync {
 #[async_trait]
 pub trait RuleRepository: Send + Sync {
     async fn list_rules(&self, scope: &ResourceScope) -> Result<Vec<ForwardRule>, DbError>;
+    /// Set the visible rules' display order. Listed ids get 1..=n, unlisted
+    /// visible rules follow in their previous relative order. Unknown or
+    /// out-of-scope ids return `NotFound` and roll the transaction back.
+    async fn reorder_rules(&self, scope: &ResourceScope, ids: &[i64]) -> Result<(), DbError>;
     /// Look up a single rule by id within the scope. None = no such rule OR a
     /// rule that exists but is outside the caller's scope (indistinguishable,
     /// by design — closes a resource-id existence oracle).

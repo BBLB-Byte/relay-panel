@@ -10,9 +10,10 @@ use relay_shared::models::ForwardRule;
 impl RuleRepository for PgRepository {
     async fn list_rules(&self, scope: &ResourceScope) -> Result<Vec<ForwardRule>, DbError> {
         let mut rules: Vec<ForwardRule> = match scope.owner_id() {
-            None => sqlx::query_as("SELECT * FROM forward_rules ORDER BY id"),
+            None => sqlx::query_as("SELECT * FROM forward_rules ORDER BY sort_order, id"),
             Some(uid) => {
-                sqlx::query_as("SELECT * FROM forward_rules WHERE uid = $1 ORDER BY id").bind(uid)
+                sqlx::query_as("SELECT * FROM forward_rules WHERE uid = $1 ORDER BY sort_order, id")
+                    .bind(uid)
             }
         }
         .fetch_all(&self.pool)
@@ -52,6 +53,51 @@ impl RuleRepository for PgRepository {
         Ok(rules)
     }
 
+    async fn reorder_rules(&self, scope: &ResourceScope, ids: &[i64]) -> Result<(), DbError> {
+        let mut tx = self.pool.begin().await?;
+        let current: Vec<(i64,)> = match scope.owner_id() {
+            None => {
+                sqlx::query_as("SELECT id FROM forward_rules ORDER BY sort_order, id")
+                    .fetch_all(&mut *tx)
+                    .await?
+            }
+            Some(uid) => {
+                sqlx::query_as(
+                    "SELECT id FROM forward_rules WHERE uid = $1 ORDER BY sort_order, id",
+                )
+                .bind(uid)
+                .fetch_all(&mut *tx)
+                .await?
+            }
+        };
+        let rest = unlisted_ids(&current, ids);
+        for (pos, id) in ids.iter().chain(rest.iter()).enumerate() {
+            let result = match scope.owner_id() {
+                None => {
+                    sqlx::query("UPDATE forward_rules SET sort_order = $1 WHERE id = $2")
+                        .bind(pos as i32 + 1)
+                        .bind(id)
+                        .execute(&mut *tx)
+                        .await?
+                }
+                Some(uid) => {
+                    sqlx::query(
+                        "UPDATE forward_rules SET sort_order = $1 WHERE id = $2 AND uid = $3",
+                    )
+                    .bind(pos as i32 + 1)
+                    .bind(id)
+                    .bind(uid)
+                    .execute(&mut *tx)
+                    .await?
+                }
+            };
+            if result.rows_affected() == 0 {
+                return Err(DbError::NotFound);
+            }
+        }
+        tx.commit().await?;
+        Ok(())
+    }
     async fn find_rule_by_id(
         &self,
         rule_id: i64,

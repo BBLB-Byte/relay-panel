@@ -1633,6 +1633,7 @@ mod tests {
     fn rule(id: i64, protocol: &str, node_transport: &str) -> crate::models::ForwardRule {
         crate::models::ForwardRule {
             id,
+            sort_order: 0,
             name: format!("rule-{id}"),
             uid: 1,
             paused: false,

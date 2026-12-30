@@ -36,6 +36,63 @@ pub async fn list_rules(
     }
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct ReorderRulesRequest {
+    pub ids: Vec<i64>,
+}
+
+/// PUT /rules/order — set the display order of the visible rules. Admins may
+/// reorder all rules (or one owner's rules with `?owner_uid=`); regular users
+/// can only reorder their own rules.
+pub async fn reorder_rules(
+    user: AuthUser,
+    Query(query): Query<ListRulesQuery>,
+    State(state): State<AppState>,
+    Json(req): Json<ReorderRulesRequest>,
+) -> Json<ApiResponse<()>> {
+    let scope = match (user.admin, query.owner_uid) {
+        (true, Some(owner_uid)) => crate::db::repo::ResourceScope::Owner(owner_uid),
+        _ => user.resource_scope(),
+    };
+    if req.ids.is_empty() {
+        return Json(err(400, "规则顺序不能为空"));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(req.ids.len());
+    if req.ids.iter().any(|id| !seen.insert(*id)) {
+        return Json(err(400, "规则顺序中包含重复 ID"));
+    }
+    match state.db.reorder_rules(&scope, &req.ids).await {
+        Ok(()) => {
+            let names = state
+                .db
+                .list_rules(&scope)
+                .await
+                .map(|rules| {
+                    rules
+                        .iter()
+                        .map(|r| r.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" > ")
+                })
+                .unwrap_or_else(|_| format!("{} 条规则", req.ids.len()));
+            crate::service::audit::record(
+                &state,
+                Some(user.user_id),
+                "reorder_rules",
+                "rule",
+                "-",
+                &names,
+            )
+            .await;
+            Json(ApiResponse::success(()))
+        }
+        Err(crate::db::error::DbError::NotFound) => Json(err(400, "包含不存在或无权限的规则")),
+        Err(e) => {
+            tracing::error!("reorder_rules: db error: {}", e);
+            Json(err(500, "数据库错误"))
+        }
+    }
+}
 pub async fn create_rule(
     user: AuthUser,
     State(state): State<AppState>,

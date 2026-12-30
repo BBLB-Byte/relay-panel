@@ -61,6 +61,9 @@ pub struct ForwardRuleTarget {
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct ForwardRule {
     pub id: i64,
+    /// Panel-wide display order (lower first; ties fall back to id).
+    #[serde(default)]
+    pub sort_order: i32,
     pub name: String,
     pub uid: i64,
     pub paused: bool,

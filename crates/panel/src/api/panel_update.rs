@@ -32,6 +32,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const READY_FILE: &str = "updater-ready";
 /// Dropped by the panel; its existence is what triggers the host.
 const REQUEST_FILE: &str = "update-request";
+/// Request file for rolling back to the previous host-recorded release.
+const ROLLBACK_REQUEST_FILE: &str = "rollback-request";
+/// Informational marker written by the host after a successful update.
+const ROLLBACK_AVAILABLE_FILE: &str = "rollback-available.json";
 /// Written by the host updater.
 const STATUS_FILE: &str = "update-status.json";
 
@@ -95,6 +99,21 @@ pub struct PanelUpdateStatus {
     pub finished_at: u64,
     pub message: String,
     pub log_tail: String,
+    /// The host recorded a previous release that can be restored.
+    #[serde(default)]
+    pub can_rollback: bool,
+    #[serde(default)]
+    pub rollback_version: String,
+    #[serde(default)]
+    pub rollback_commit: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct RollbackAvailable {
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    commit: String,
 }
 
 fn read_host_status(dir: &Path) -> Option<HostStatus> {
@@ -107,9 +126,20 @@ fn read_host_status(dir: &Path) -> Option<HostStatus> {
     serde_json::from_slice(&raw).ok()
 }
 
+fn read_rollback_available(dir: &Path) -> Option<RollbackAvailable> {
+    let path = dir.join(ROLLBACK_AVAILABLE_FILE);
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_STATUS_BYTES {
+        return None;
+    }
+    let raw = std::fs::read(&path).ok()?;
+    let marker: RollbackAvailable = serde_json::from_slice(&raw).ok()?;
+    (!marker.commit.is_empty()).then_some(marker)
+}
+
 /// Is an update underway (so a second one must not be started)?
 fn in_progress(dir: &Path, status: Option<&HostStatus>, now: u64) -> bool {
-    if dir.join(REQUEST_FILE).exists() {
+    if dir.join(REQUEST_FILE).exists() || dir.join(ROLLBACK_REQUEST_FILE).exists() {
         return true;
     }
     matches!(status, Some(s) if s.state == "running" && now.saturating_sub(s.started_at) < STALE_RUN_SECS)
@@ -118,7 +148,8 @@ fn in_progress(dir: &Path, status: Option<&HostStatus>, now: u64) -> bool {
 fn current_status(dir: &Path, now: u64) -> PanelUpdateStatus {
     let available = dir.join(READY_FILE).is_file();
     let host = read_host_status(dir);
-    let requested = dir.join(REQUEST_FILE).exists();
+    let requested = dir.join(REQUEST_FILE).exists() || dir.join(ROLLBACK_REQUEST_FILE).exists();
+    let rollback = read_rollback_available(dir);
     let h = host.clone().unwrap_or_default();
 
     let state = if requested {
@@ -147,20 +178,31 @@ fn current_status(dir: &Path, now: u64) -> PanelUpdateStatus {
         finished_at: h.finished_at,
         message,
         log_tail: h.log_tail,
+        can_rollback: available && !requested && rollback.is_some(),
+        rollback_version: rollback
+            .as_ref()
+            .map(|r| r.version.clone())
+            .unwrap_or_default(),
+        rollback_commit: rollback
+            .as_ref()
+            .map(|r| r.commit.clone())
+            .unwrap_or_default(),
     }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum RequestError {
     NotInstalled,
+    NotAvailable,
     InProgress,
     Io(String),
 }
 
 /// Drop the request file. `create_new` makes the "is one already pending?"
 /// check and the write a single step, so two clicks cannot both succeed.
-fn write_request(
+fn write_request_file(
     dir: &Path,
+    file_name: &str,
     target: &str,
     requested_by: &str,
     now: u64,
@@ -174,7 +216,7 @@ fn write_request(
     let mut f = match std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(dir.join(REQUEST_FILE))
+        .open(dir.join(file_name))
     {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
@@ -191,6 +233,30 @@ fn write_request(
     });
     f.write_all(body.to_string().as_bytes())
         .map_err(|e| RequestError::Io(e.to_string()))
+}
+
+fn write_request(
+    dir: &Path,
+    target: &str,
+    requested_by: &str,
+    now: u64,
+) -> Result<(), RequestError> {
+    write_request_file(dir, REQUEST_FILE, target, requested_by, now)
+}
+
+fn write_rollback_request(
+    dir: &Path,
+    target: &str,
+    requested_by: &str,
+    now: u64,
+) -> Result<(), RequestError> {
+    if !dir.join(READY_FILE).is_file() {
+        return Err(RequestError::NotInstalled);
+    }
+    if read_rollback_available(dir).is_none() {
+        return Err(RequestError::NotAvailable);
+    }
+    write_request_file(dir, ROLLBACK_REQUEST_FILE, target, requested_by, now)
 }
 
 pub async fn get_panel_update(_admin: AdminOnly) -> Json<ApiResponse<PanelUpdateStatus>> {
@@ -252,6 +318,7 @@ pub async fn start_panel_update(
                 "the updater is not installed on this server; update manually once to install it",
             )
         }
+        Err(RequestError::NotAvailable) => return err(409, "没有可回滚的历史版本"),
         Err(RequestError::InProgress) => return err(409, "an update is already in progress"),
         Err(RequestError::Io(e)) => {
             tracing::error!("panel update: writing the request failed: {}", e);
@@ -275,6 +342,57 @@ pub async fn start_panel_update(
     Json(ApiResponse::success(PanelUpdateStarted { target }))
 }
 
+/// POST /system/panel-update/rollback — ask the host to restore the previous
+/// release recorded in its root-only state directory.
+pub async fn rollback_panel_update(
+    admin: AdminOnly,
+    State(state): State<AppState>,
+) -> Json<ApiResponse<PanelUpdateStarted>> {
+    let err = |code: i32, message: &str| {
+        Json(ApiResponse {
+            code,
+            message: message.into(),
+            data: None,
+        })
+    };
+    let dir = updater_dir();
+    let Some(marker) = read_rollback_available(&dir) else {
+        return err(409, "没有可回滚的历史版本");
+    };
+    let requested_by =
+        match crate::db::repo::UserRepository::find_by_id(state.db.as_ref(), admin.user_id).await {
+            Ok(Some(u)) => u.username,
+            _ => format!("#{}", admin.user_id),
+        };
+    let target = if marker.version.trim().is_empty() {
+        marker.commit.clone()
+    } else {
+        marker.version.clone()
+    };
+    match write_rollback_request(&dir, &target, &requested_by, now_epoch()) {
+        Ok(()) => {}
+        Err(RequestError::NotInstalled) => {
+            return err(409, "the updater is not installed on this server")
+        }
+        Err(RequestError::NotAvailable) => return err(409, "没有可回滚的历史版本"),
+        Err(RequestError::InProgress) => return err(409, "an update is already in progress"),
+        Err(RequestError::Io(e)) => {
+            tracing::error!("panel rollback: writing the request failed: {}", e);
+            return err(500, "could not write the rollback request");
+        }
+    }
+    let current = crate::config::app_version();
+    crate::service::audit::record(
+        &state,
+        Some(admin.user_id),
+        "rollback_panel",
+        "panel",
+        current,
+        &format!("已请求回滚到 {target}"),
+    )
+    .await;
+    Json(ApiResponse::success(PanelUpdateStarted { target }))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,5 +510,22 @@ mod tests {
         assert_eq!(current_status(&dir, 1).state, "idle");
         host_status(&dir, &"x".repeat((MAX_STATUS_BYTES + 1) as usize));
         assert_eq!(current_status(&dir, 1).state, "idle");
+    }
+
+    #[test]
+    fn a_host_rollback_marker_enables_the_rollback_request() {
+        let dir = tmp();
+        ready(&dir);
+        std::fs::write(
+            dir.join(ROLLBACK_AVAILABLE_FILE),
+            r#"{"version":"1.2.10","commit":"0123456789abcdef0123456789abcdef01234567"}"#,
+        )
+        .unwrap();
+        let st = current_status(&dir, 100);
+        assert!(st.can_rollback);
+        assert_eq!(st.rollback_version, "1.2.10");
+        write_rollback_request(&dir, &st.rollback_version, "admin", 101).unwrap();
+        assert!(dir.join(ROLLBACK_REQUEST_FILE).is_file());
+        assert_eq!(current_status(&dir, 102).state, "requested");
     }
 }

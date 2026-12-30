@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Modal, Spin, Tooltip, Typography, message } from 'antd';
+import { Alert, Button, Modal, Space, Spin, Tooltip, Typography, message } from 'antd';
 import api from '../api/client';
 import type { ApiEnvelope } from '../api/types';
 import { useI18n } from '../i18n/context';
@@ -16,6 +16,9 @@ export interface PanelUpdateStatus {
   finished_at: number;
   message: string;
   log_tail: string;
+  can_rollback?: boolean;
+  rollback_version?: string;
+  rollback_commit?: string;
 }
 
 type Phase = 'idle' | 'updating' | 'done' | 'result' | 'timeout';
@@ -123,6 +126,24 @@ export function PanelUpdateButton({ currentVersion, targetVersion, manualUrl }: 
     }
   };
 
+  const rollback = async () => {
+    setStarting(true);
+    try {
+      const r = await api.post<unknown, ApiEnvelope<{ target: string }>>('/system/panel-update/rollback');
+      if (r.code !== 0) {
+        message.error(r.message || t('panelRollbackRequestFailed'));
+        return;
+      }
+      prevStartedAt.current = status?.started_at ?? 0;
+      watchSince.current = Date.now();
+      setPhase('updating');
+    } catch {
+      message.error(t('panelRollbackRequestFailed'));
+    } finally {
+      setStarting(false);
+    }
+  };
+
   const confirm = () =>
     Modal.confirm({
       title: t('panelUpdateConfirmTitle').replace('{version}', targetVersion),
@@ -130,6 +151,16 @@ export function PanelUpdateButton({ currentVersion, targetVersion, manualUrl }: 
       okText: t('updateNow'),
       cancelText: t('cancel'),
       onOk: start,
+    });
+
+  const confirmRollback = () =>
+    Modal.confirm({
+      title: t('panelRollbackConfirmTitle').replace('{version}', status?.rollback_version || t('previousVersion')),
+      content: t('panelRollbackConfirmBody'),
+      okText: t('rollbackNow'),
+      cancelText: t('cancel'),
+      okButtonProps: { danger: true },
+      onOk: rollback,
     });
 
   const resultTitle =
@@ -142,9 +173,16 @@ export function PanelUpdateButton({ currentVersion, targetVersion, manualUrl }: 
   return (
     <>
       {status?.available ? (
-        <Button size="small" type="primary" loading={starting} onClick={confirm}>
-          {t('updateNow')}
-        </Button>
+        <Space size={8}>
+          <Button size="small" type="primary" loading={starting} onClick={confirm}>
+            {t('updateNow')}
+          </Button>
+          {status.can_rollback && (
+            <Button size="small" danger loading={starting} onClick={confirmRollback}>
+              {t('rollbackNow')}
+            </Button>
+          )}
+        </Space>
       ) : (
         <Tooltip title={status ? t('panelUpdateManualHint') : undefined}>
           <Button size="small" type="primary" href={manualUrl} target="_blank">

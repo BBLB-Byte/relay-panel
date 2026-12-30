@@ -84,8 +84,19 @@ Unit=relaypanel-updater.service
 [Install]
 WantedBy=multi-user.target
 UNIT
-    if ! { systemctl daemon-reload && systemctl enable --now relaypanel-updater.path >/dev/null 2>&1; }; then
-        warn "Could not enable relaypanel-updater.path; one-click panel update stays off"
+    cat > /etc/systemd/system/relaypanel-rollback.path <<UNIT
+[Unit]
+Description=Watch for a RelayPanel rollback request
+
+[Path]
+PathExists=${root}/run/rollback-request
+Unit=relaypanel-updater.service
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    if ! { systemctl daemon-reload && systemctl enable --now relaypanel-updater.path relaypanel-rollback.path >/dev/null 2>&1; }; then
+        warn "Could not enable panel update path units; one-click update/rollback stays off"
         return 0
     fi
     # ./run is writable by the panel container: write via a fresh temp file and

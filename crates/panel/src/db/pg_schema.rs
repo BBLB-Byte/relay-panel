@@ -117,6 +117,8 @@ CREATE TABLE IF NOT EXISTS tunnel_profiles (
 
 CREATE TABLE IF NOT EXISTS forward_rules (
     id BIGSERIAL PRIMARY KEY,
+    -- Panel-wide display order (lower first; ties fall back to id).
+    sort_order INTEGER NOT NULL DEFAULT 0,
     name TEXT NOT NULL,
     uid BIGINT NOT NULL REFERENCES users(id),
     paused BOOLEAN NOT NULL DEFAULT FALSE,
@@ -457,7 +459,7 @@ INSERT INTO schema_version (version) VALUES (1) ON CONFLICT (version) DO NOTHING
 /// The schema revision this build's baseline `PG_SCHEMA_SQL` represents. When a
 /// future release adds a column/table, bump this and add a matching arm in
 /// `run_pg_migrations`. `apply_pg_schema` seeds `schema_version` with revision 1.
-pub const PG_SCHEMA_VERSION: i32 = 33;
+pub const PG_SCHEMA_VERSION: i32 = 34;
 
 /// Apply PG_SCHEMA_SQL to a pool. PostgreSQL's prepared-statement protocol
 /// rejects multi-statement strings ("cannot insert multiple commands into a
@@ -1689,6 +1691,23 @@ pub async fn run_pg_migrations(pool: &sqlx::PgPool) -> Result<(), sqlx::Error> {
         .await?;
         tx.commit().await?;
         tracing::info!("PG migration 33: forward_rules.category column present");
+    }
+
+    // Revision 34: forward_rules.sort_order. Mirrors SQLite Migration 51.
+    if current < 34 {
+        let mut tx = pool.begin().await?;
+        sqlx::query(
+            "ALTER TABLE forward_rules ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0",
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO schema_version (version) VALUES (34) ON CONFLICT (version) DO NOTHING",
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        tracing::info!("PG migration 34: forward_rules.sort_order column present");
     }
 
     Ok(())

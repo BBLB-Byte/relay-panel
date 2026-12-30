@@ -135,6 +135,7 @@ pub fn routes() -> Router<AppState> {
             "/rules",
             axum::routing::get(admin::list_rules).post(admin::create_rule),
         )
+        .route("/rules/order", axum::routing::put(admin::reorder_rules))
         .route(
             "/rules/{id}",
             axum::routing::put(admin::update_rule).delete(admin::delete_rule),
@@ -327,7 +328,10 @@ pub fn routes() -> Router<AppState> {
             axum::routing::get(panel_update::get_panel_update)
                 .post(panel_update::start_panel_update),
         )
-        // Public, unauthenticated health probe (status + version only). Used by
+        .route(
+            "/system/panel-update/rollback",
+            axum::routing::post(panel_update::rollback_panel_update),
+        ) // Public, unauthenticated health probe (status + version only). Used by
         // deploy.sh and external monitors; NOT behind AdminOnly.
         .route("/health", axum::routing::get(system::health))
         // WebSocket (node control channel)

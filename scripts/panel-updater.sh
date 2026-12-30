@@ -47,6 +47,18 @@ if ! flock -n 9; then
     exit 0
 fi
 
+# Host-only state outside the panel-writable ./run mount. The panel may ask
+# for a rollback, but it cannot choose or forge the commit to roll back to.
+STATE_DIR="${RELAYPANEL_UPDATER_STATE:-/var/lib/relaypanel-updater}"
+ROLLBACK_STATE="$STATE_DIR/rollback.json"
+ROLLBACK_MARKER="$RUN_DIR/rollback-available.json"
+MODE=update
+REQUEST_PATH="$RUN_DIR/update-request"
+if [ -e "$RUN_DIR/rollback-request" ] || [ -L "$RUN_DIR/rollback-request" ]; then
+    MODE=rollback
+    REQUEST_PATH="$RUN_DIR/rollback-request"
+fi
+
 # Consume the request first. The .path unit watches for its existence; leaving
 # it in place would re-trigger this service the moment it exits.
 #
@@ -54,10 +66,18 @@ fi
 # update-request would survive `rm -f` and turn the path unit into a loop of
 # git pulls and deploys. rm does not follow symlinks, so -r is safe here. If it
 # still cannot be removed, stop rather than run in that loop.
-rm -rf -- "$RUN_DIR/update-request"
-if [ -e "$RUN_DIR/update-request" ] || [ -L "$RUN_DIR/update-request" ]; then
-    echo "cannot remove $RUN_DIR/update-request; refusing to run" >&2
+rm -rf -- "$REQUEST_PATH"
+if [ -e "$REQUEST_PATH" ] || [ -L "$REQUEST_PATH" ]; then
+    echo "cannot remove $REQUEST_PATH; refusing to run" >&2
     exit 1
+fi
+# A rollback request wins over a simultaneous update request.
+if [ "$MODE" = "rollback" ]; then
+    rm -rf -- "$RUN_DIR/update-request"
+    if [ -e "$RUN_DIR/update-request" ] || [ -L "$RUN_DIR/update-request" ]; then
+        echo "cannot remove $RUN_DIR/update-request; refusing to run" >&2
+        exit 1
+    fi
 fi
 
 STARTED_AT=$(date +%s)
@@ -113,7 +133,79 @@ env_get() { # KEY -> value from .env (last assignment wins), unquoted
     grep -E "^$1=" .env | tail -1 | cut -d= -f2- | sed 's/^["'\'']//; s/["'\'']$//'
 }
 
+read_rollback_state() {
+    [ -f "$ROLLBACK_STATE" ] || return 1
+    ROLLBACK_COMMIT="$(sed -n 's/.*"commit"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROLLBACK_STATE" | head -1)"
+    ROLLBACK_VERSION="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROLLBACK_STATE" | head -1)"
+    [ -n "$ROLLBACK_COMMIT" ]
+}
+
+write_rollback_state() { # COMMIT VERSION
+    local commit="$1" version="${2:-}" tmp
+    mkdir -p "$STATE_DIR" || return 1
+    chmod 700 "$STATE_DIR" 2>/dev/null || true
+    tmp=$(mktemp "$STATE_DIR/.rollback.XXXXXX") || return 1
+    printf '{"commit":%s,"version":%s,"saved_at":%s}\n' \
+        "$(printf '%s' "$commit" | json_str)" \
+        "$(printf '%s' "$version" | json_str)" \
+        "$(date +%s)" > "$tmp" || return 1
+    chmod 600 "$tmp" && mv -f "$tmp" "$ROLLBACK_STATE" || return 1
+    tmp=$(mktemp "$RUN_DIR/.rollback-marker.XXXXXX") || return 1
+    printf '{"commit":%s,"version":%s,"backed_up_at":%s}\n' \
+        "$(printf '%s' "$commit" | json_str)" \
+        "$(printf '%s' "$version" | json_str)" \
+        "$(date -u '+%Y-%m-%dT%H:%M:%SZ' | json_str)" > "$tmp" || return 1
+    chmod 644 "$tmp" && mv -f "$tmp" "$ROLLBACK_MARKER"
+}
+
+clear_rollback_state() {
+    rm -f -- "$ROLLBACK_STATE" "$ROLLBACK_MARKER"
+}
+
+rollback_update() {
+    if ! read_rollback_state; then
+        finish failed "没有可回滚的历史版本（$ROLLBACK_STATE 不存在或无法读取）。"
+    fi
+    case "$ROLLBACK_COMMIT" in
+        *[!0-9a-fA-F]*)
+            finish failed "回滚记录中的提交哈希无效，已拒绝执行。"
+            ;;
+    esac
+    RP_GIT_RO=(git -c safe.directory="$ROOT")
+    if ! "${RP_GIT_RO[@]}" cat-file -e "${ROLLBACK_COMMIT}^{commit}" >>"$LOG.run" 2>&1; then
+        finish failed "回滚提交 $ROLLBACK_COMMIT 不在本地仓库中，无法回滚。"
+    fi
+    CURRENT_COMMIT="$("${RP_GIT_RO[@]}" rev-parse HEAD 2>/dev/null || true)"
+    if [ "$CURRENT_COMMIT" = "$ROLLBACK_COMMIT" ]; then
+        clear_rollback_state
+        finish failed "当前代码已经是回滚记录中的版本，无需重复回滚。"
+    fi
+    if [ -n "$("${RP_GIT_RO[@]}" status --porcelain 2>/dev/null)" ]; then
+        finish failed "工作区有本地修改，无法安全回滚。请先清理 $ROOT 的本地改动。"
+    fi
+    log "rolling back ${FROM:-unknown} (${CURRENT_COMMIT:-?}) -> ${ROLLBACK_VERSION:-?} ($ROLLBACK_COMMIT)"
+    if ! "${RP_GIT_RO[@]}" reset --hard "$ROLLBACK_COMMIT" >>"$LOG.run" 2>&1; then
+        finish failed "git reset --hard $ROLLBACK_COMMIT 失败，回滚未执行。"
+    fi
+    if RELAYPANEL_BACKUP_DONE=1 bash ./deploy.sh </dev/null >>"$LOG.run" 2>&1; then
+        TO="$(panel_version)"
+        log "panel is back on ${TO:-unknown}"
+        clear_rollback_state
+        finish succeeded "已回滚 ${FROM:-?} → ${TO:-?}。数据库保留当前数据；如需恢复升级前数据库，请从 backups/ 选择对应备份。" "$TO"
+    fi
+    log "rollback deploy.sh failed"
+    docker compose -f "$RELEASE_COMPOSE" up -d panel >>"$LOG.run" 2>&1 || true
+    NOW="$(panel_version)"
+    finish failed "回滚部署失败。${NOW:+ 当前运行版本：$NOW.} 完整日志：$LOG" "$NOW"
+}
+
+RELEASE_COMPOSE="docker-compose.release.yaml"
 FROM="$(panel_version)"
+if [ "$MODE" = "rollback" ]; then
+    log "rollback requested; running panel version: ${FROM:-unknown}"
+    write_status running "Rolling back"
+    rollback_update
+fi
 log "update requested; running panel version: ${FROM:-unknown}"
 write_status running "Updating"
 
@@ -135,6 +227,7 @@ rp_say() { echo "[$(date '+%F %T')] $*"; }
 # safe.directory: this runs as root, and git refuses to touch a repository
 # owned by another user (a clone made as a regular user, deployed with sudo).
 RP_GIT=(git -c safe.directory="$ROOT")
+PREV_COMMIT="$("${RP_GIT[@]}" rev-parse HEAD 2>/dev/null || true)"
 # shellcheck source=mirror-lib.sh
 . "$ROOT/scripts/mirror-lib.sh"
 rp_git_update >>"$LOG.run" 2>&1
@@ -202,6 +295,13 @@ log "running deploy.sh"
 if RELAYPANEL_BACKUP_DONE=1 bash ./deploy.sh </dev/null >>"$LOG.run" 2>&1; then
     TO="$(panel_version)"
     log "panel is up on ${TO:-unknown}"
+    if [ -n "$PREV_COMMIT" ]; then
+        if write_rollback_state "$PREV_COMMIT" "$FROM"; then
+            log "rollback target recorded: ${FROM:-unknown} ($PREV_COMMIT)"
+        else
+            log "warning: could not record rollback state"
+        fi
+    fi
     finish succeeded "Updated ${FROM:-?} → ${TO:-?}.$BACKUP_NOTE" "$TO"
 fi
 

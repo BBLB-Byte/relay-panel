@@ -1,6 +1,6 @@
 import { AutoComplete, Table, Button, Modal, Form, Input, InputNumber, Select, Space, message, Popconfirm, Tag, Alert, Typography, Dropdown, Switch, Tabs, Spin, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
-import { PlusOutlined, ReloadOutlined, EditOutlined, ApiOutlined, CopyOutlined, DownloadOutlined, UploadOutlined, PauseCircleOutlined, PlayCircleOutlined, DeleteOutlined, ArrowUpOutlined, ArrowDownOutlined, MedicineBoxOutlined, QuestionCircleOutlined, ThunderboltOutlined, SearchOutlined, CheckCircleFilled, CloseCircleFilled, TagOutlined } from '@ant-design/icons';
+import { PlusOutlined, ReloadOutlined, EditOutlined, ApiOutlined, CopyOutlined, DownloadOutlined, UploadOutlined, PauseCircleOutlined, PlayCircleOutlined, DeleteOutlined, ArrowUpOutlined, ArrowDownOutlined, MedicineBoxOutlined, QuestionCircleOutlined, ThunderboltOutlined, SearchOutlined, CheckCircleFilled, CloseCircleFilled, TagOutlined, HolderOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
@@ -11,6 +11,7 @@ import { useTableScroll } from '../hooks/useIsMobile';
 import { formatBytes } from '../utils/format';
 import { useAuth } from '../auth/useAuth';
 import HostSummary from '../components/HostSummary';
+import { RuleSortModal } from '../components/RuleSortModal';
 import { splitHosts } from '../utils/connectHosts';
 import { copyText } from '../utils/clipboard';
 import { moveRules } from '../utils/moveRules';
@@ -235,6 +236,7 @@ export default function Rules() {
   const [batchCatOpen, setBatchCatOpen] = useState(false);
   const [batchCatValue, setBatchCatValue] = useState('');
   const [batchCatSaving, setBatchCatSaving] = useState(false);
+  const [orderOpen, setOrderOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1471,6 +1473,7 @@ const IMPORT_DEFAULTS = {
             onChange={(v: string | undefined) => { setCategoryFilter(v ?? null); setSelectedRowKeys([]); }}
             options={categoryFilterOptions}
           />
+          <Button icon={<HolderOutlined />} disabled={rules.length < 2} onClick={() => setOrderOpen(true)}>{t('reorderRules')}</Button>
           <Button icon={<ReloadOutlined />} onClick={load}>{t('refresh')}</Button>
           <Dropdown menu={{ items: exportMenuItems }}>
             <Button icon={<DownloadOutlined />}>{t('exportImport')}</Button>
@@ -1935,6 +1938,17 @@ const IMPORT_DEFAULTS = {
           <Text type="secondary">{t('diagnoseIdle')}</Text>
         )}
       </Modal>
+
+      <RuleSortModal
+        open={orderOpen}
+        rules={rules}
+        onCancel={() => setOrderOpen(false)}
+        onSaved={(ordered) => {
+          setOrderOpen(false);
+          setRules(ordered);
+          void load();
+        }}
+      />
     </>
   );
 }

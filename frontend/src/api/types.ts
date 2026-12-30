@@ -25,6 +25,8 @@ export interface RuleTargetInput {
 
 export interface ForwardRule {
   id: number;
+  /** Panel-wide display order (lower first; ties fall back to id). */
+  sort_order?: number;
   name: string;
   uid: number;
   paused: boolean;

@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS tunnel_profiles (
 
 CREATE TABLE IF NOT EXISTS forward_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- Panel-wide display order (lower first; ties fall back to id).
+    sort_order INTEGER NOT NULL DEFAULT 0,
     name TEXT NOT NULL,
     -- v0.3.0: SINGLE-TENANT model. uid records WHO created the rule but is NOT
     -- used for access isolation in v0.3.x — all admin API read/write ignores it
@@ -2031,6 +2033,18 @@ pub async fn run_migrations(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> 
     )
     .await?;
     tracing::info!("Migration 50: forward_rules.category column present");
+
+    // ── Migration 51: forward_rules.sort_order ──
+    // Panel-wide rule display order. Existing rows all start at 0, so the
+    // default order stays id-based until the admin drags a rule.
+    add_column_if_missing(
+        pool,
+        "forward_rules",
+        "sort_order",
+        "INTEGER NOT NULL DEFAULT 0",
+    )
+    .await?;
+    tracing::info!("Migration 51: forward_rules.sort_order column present");
 
     Ok(())
 }

@@ -461,6 +461,13 @@ export const zhCN = {
   panelUpdateLog: '更新日志',
   panelUpdateRequestFailed: '无法发起更新',
   panelUpdateManualHint: '这台服务器还没装一键更新服务。先按文档手动更新一次（会顺带装好），之后就能在这里一键更新。',
+  // 回滚
+  rollbackNow: '回滚到上一版本',
+  previousVersion: '上一版本',
+  panelRollbackConfirmTitle: '回滚到 {version}？',
+  panelRollbackConfirmBody: '面板会恢复到更新前保存的版本并重启。数据库保留当前数据；回滚期间节点转发不受影响。',
+  panelRollbackRequestFailed: '无法发起回滚',
+  audit_rollback_panel: '请求回滚面板',
   upToDate: '当前已是最新版本',
   versionCheckFailed: '更新信息获取失败',
   checkUpdate: '检查更新',
@@ -1103,6 +1110,16 @@ export const zhCN = {
   audit_update_health_checks: '修改健康检查配置',
   audit_health_auto_restart: '健康检查触发自动重启',
   auditTargetSettingsHealth: '健康检查设置',
+  audit_reorder_rules: '调整规则顺序',
+
+  // 规则拖拽排序
+  reorderRules: '拖拽排序',
+  reorderRulesTitle: '调整规则显示顺序',
+  reorderRulesHint: '按住左侧手柄拖动调整顺序，保存后所有列表按新顺序显示。',
+  reorderRulesSaved: '规则顺序已保存',
+  reorderRulesFailed: '保存规则顺序失败',
+  dragToReorderRule: '拖动调整规则顺序',
+  noRulesToSort: '暂无可排序的规则',
 };
 
 export type Dict = typeof zhCN;
