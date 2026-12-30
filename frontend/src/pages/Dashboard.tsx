@@ -39,8 +39,8 @@ const IGNORED_KEY = 'relaypanel_ignored_version';
 // README.zh-CN.md are the user-facing entry docs with the one-line install and
 // a dedicated updating section, so they make a better landing page than the
 // (more ops-focused) docs/DEPLOYMENT.md.
-const DEPLOY_DOC_URL_EN = 'https://github.com/MoeShinX/relay-panel/blob/main/README.md#updating';
-const DEPLOY_DOC_URL_ZH = 'https://github.com/MoeShinX/relay-panel/blob/main/README.zh-CN.md#更新升级';
+const DEPLOY_DOC_URL_EN = 'https://github.com/BBLB-Byte/relay-panel/blob/main/README.md#updating';
+const DEPLOY_DOC_URL_ZH = 'https://github.com/BBLB-Byte/relay-panel/blob/main/README.zh-CN.md#更新升级';
 
 export default function Dashboard() {
   const { t, lang } = useI18n();

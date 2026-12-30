@@ -1,58 +1,31 @@
-<p align="center">
-  <img src="frontend/public/favicon.svg" width="80" height="80" alt="RelayPanel Logo" />
-</p>
+# RelayPanel — BBLB-Byte Private Edition
 
-<h1 align="center">RelayPanel</h1>
+A private, single-admin build of RelayPanel for personal TCP/UDP port-forwarding management.
 
-<p align="center">
-  <strong>Self-hosted TCP/UDP Port Forwarding &amp; Traffic Management Panel</strong>
-</p>
+- Repository: [BBLB-Byte/relay-panel](https://github.com/BBLB-Byte/relay-panel)
+- License: [Apache-2.0](LICENSE)
+- Chinese documentation: [README.zh-CN.md](README.zh-CN.md)
 
-<p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://relaypanel.dev">Documentation</a>
-</p>
+## About This Fork
 
-<p align="center">
-  <a href="https://github.com/MoeShinX/relay-panel/releases/latest"><img src="https://img.shields.io/github/v/release/MoeShinX/relay-panel?style=flat-square&label=Release&color=5b4cc4" alt="Release" /></a>
-  <a href="https://github.com/MoeShinX/relay-panel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MoeShinX/relay-panel/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MoeShinX/relay-panel?style=flat-square&label=License&color=blue" alt="License" /></a>
-  <a href="https://relaypanel.dev"><img src="https://img.shields.io/badge/Docs-relaypanel.dev-5b4cc4?style=flat-square" alt="Docs" /></a>
-</p>
+This repository is maintained for private personal use. The panel is simplified to a single-admin workflow:
 
-<p align="center">
-  Written in Rust with a React web UI. Manage TCP/UDP forwarding rules, device groups,
-  and live node telemetry from one lightweight panel.<br/>
-  <strong>Panel ~7 MB + Node ~4 MB</strong> · Docker Compose · SQLite / PostgreSQL · amd64 &amp; arm64
-</p>
-
----
+- **Removed:** plan shop, plan management, redeem codes, billing/top-up UI
+- **Removed:** public registration and registration settings
+- **Removed:** user management page and its HTTP API
+- **Removed:** announcements, email/SMTP notifications, and base/system settings
+- **Kept:** forwarding rules, device groups, node status, network monitoring, traffic history, audit log, site settings, Telegram notifications, and account management
+- **Added:** self-service username change in Personal Center, alongside password change
 
 ## Features
 
-### Forwarding & Connection Control
-- **Multi-target TCP/UDP forwarding** — Failover and round-robin load balancing, circuit breaker with automatic recovery, and domain targets that track DDNS updates.
-- **PROXY protocol & chained relays** — Preserve the real client IP across single-hop or node-to-node forwarding chains.
-- **Traffic & connection governance** — Per-rule upload/download rate limits, concurrent connection caps, shared node-wide file-descriptor budget, one-click diagnostics, and single / batch / scheduled rule restarts (dropping stale connections and rebuilding listeners).
-- **Loopback guard** — Node-side DNS-resolved loopback and link-local blocking for forwarding rules.
-
-### Node Fleet & Network Monitor
-- **Live node telemetry** — Real-time CPU (with model), memory, disk, upload/download rate, relay connections (plus admin-only host TCP/UDP counts on Linux), region detection, and Telegram offline alerts.
-- **One-click node upgrades** — Upgrade systemd forwarding nodes directly from the panel with zero SSH and a graceful 5-second connection drain.
-- **Network Monitor** — Scheduled multi-carrier TCP and ICMP probing per device group, tracking latency, packet loss, and slow handshakes in a comparison matrix with health overview cards, overall ranking, per-node trend focus, and recent-status strips.
-
-### Traffic Analytics & Device Groups
-- **Traffic charts** — 1 / 7 / 30-day charts stacked by line so you can see exactly which route consumes traffic.
-- **Flexible device groups** — Manage inbound and outbound groups, line rates, and nodes; hide device groups; remove or replace nodes without losing rules.
-
-### Lightweight, Portable & Secure
-- **Minimal footprint** — Rust (Axum + Tokio + sqlx) backend and static node binary; runs smoothly on `linux/amd64` (including older CPUs without AVX2) and `linux/arm64`.
-- **Zero-config or production DB** — Start with embedded SQLite (automatic pre-upgrade backups) or connect to PostgreSQL.
-- **Built-in HTTPS & responsive UI** — Supports direct, Compose-managed Caddy auto-TLS, or external Nginx/Caddy reverse proxy; works on desktop and mobile with one-click English / Chinese switching.
-- **Security by default** — Random one-time initial `admin` password with forced change on first login, JWT sessions, Bearer-token node authentication, and audit logging.
-
-Full documentation and walkthroughs: **[relaypanel.dev](https://relaypanel.dev)**
-
----
+- Multi-target TCP/UDP forwarding with failover, round-robin load balancing, DDNS targets, and circuit-breaker recovery
+- PROXY protocol and chained relay support
+- Per-rule rate limits, concurrent connection caps, diagnostics, and single/batch/scheduled restarts
+- Node telemetry, Telegram alerts, one-click systemd upgrades, and TCP/ICMP network monitoring
+- 1 / 7 / 30-day traffic charts and device-group management
+- Single-admin security: random one-time initial `admin` password, forced password change, JWT sessions, node bearer tokens, and audit logging
+- No public registration or multi-user administration surface
 
 ## Screenshots
 
@@ -79,106 +52,113 @@ Full documentation and walkthroughs: **[relaypanel.dev](https://relaypanel.dev)*
   </tr>
 </table>
 
-<sub>Lines and addresses in the screenshots are fictional demo data. Click any image to view full size.</sub>
-
----
+<sub>Lines and addresses in the screenshots are fictional demo data.</sub>
 
 ## Quick Start
 
+### Requirements
+
+- Debian / Ubuntu server (or another Linux host with Docker and Docker Compose)
+- Git access to the private `BBLB-Byte/relay-panel` repository (SSH key or authenticated HTTPS)
+- `sudo` access for first-time Docker deployment
+
 ### 1. Deploy the Panel
 
-Run on a Debian / Ubuntu server (pulls pre-built multi-arch images via Docker Compose):
+The repository is private, so clone it with an account that has access:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/install.sh | bash
+git clone git@github.com:BBLB-Byte/relay-panel.git
+cd relay-panel
 ```
 
-> **Note:** On servers in mainland China where GitHub is unreachable, the installer and updater automatically fall back to download mirrors — no extra configuration required.
+Build and start from the local checkout. `RELAYPANEL_BUILD_LOCAL=1` avoids depending on registry images while the repository is private:
 
-> **Initial admin password:** There is no fixed default password. On first boot, a random password for `admin` is printed once in the panel logs (`docker compose logs panel`), or you can pre-set it via `ADMIN_INITIAL_PASSWORD`. First login forces a password change. If you missed or forgot it, regenerate one from the deployment directory:
-> ```bash
-> docker compose exec panel relaypanel-entrypoint ./relay-panel reset-admin-password
-> ```
+```bash
+sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+```
+
+`deploy.sh` generates `.env`, starts the panel, and checks `/api/v1/health`. The initial admin password is printed once in the panel logs:
+
+```bash
+docker compose logs panel
+```
+
+Open `http://<server-ip>:18888`, log in as `admin`, and change the password when prompted.
+
+If you forget the password later:
+
+```bash
+docker compose exec panel relaypanel-entrypoint ./relay-panel reset-admin-password
+```
 
 ### 2. Connect a Forwarding Node
 
-1. Open the panel, go to **Device Groups** → **Add Group**, and copy the generated **Install Command**.
-2. Run it on your forwarding server (bare-metal systemd binary; the same script handles both install and upgrade):
+1. In the panel, open **Device Groups**, create an inbound group, and copy its node token.
+2. On the node server, either build from this private repository:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
-  -t <node-token> -u https://<your-panel-domain>
+git clone git@github.com:BBLB-Byte/relay-panel.git
+cd relay-panel
+cargo build --release -p relay-node
 ```
 
-For HTTPS / reverse proxy setup, PostgreSQL, or Docker nodes, see **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**, **[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md)**, and **[docs/NODE.md](docs/NODE.md)**.
+or, after the repository is made public and node releases are published, use this repository's installer:
 
----
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
+  -t <node-token> -u https://<panel-domain>
+```
+
+> While the repository is private, unauthenticated Raw GitHub URLs are not reachable. Use the local clone/build path or provide GitHub credentials to your deployment workflow.
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md), and [docs/NODE.md](docs/NODE.md) for detailed setup.
 
 ## Architecture
 
 ```text
-  Browser (React UI)              relay-node (Tokio TCP/UDP)
+   Browser (React UI)               relay-node (Tokio TCP/UDP)
          │                                    ▲
          ▼                                    │
-    relay-panel   ◄─── WebSocket config push + HTTP telemetry ───┘
+    relay-panel   ◄─── WebSocket config push + HTTP status reports ───┘
      (Axum API)                               │
          │                                    ▼
-   SQLite / PostgreSQL               Forwards traffic to targets
+   SQLite / PostgreSQL                 Forward traffic to real targets
 ```
 
-Panel (`v*`) and Node (`node-v*`) follow independent release tracks so UI/API updates never force node restarts, and node-only forwarding fixes can ship without touching the panel.
-
----
+Panel releases use `v*` tags; node releases use `node-v*` tags. The two tracks can be upgraded independently.
 
 ## Updating
 
-### Panel
-When a new version is available, click **Update Now** on the Dashboard — no SSH needed. With SQLite, the database is automatically backed up to `backups/` first (the latest 5 backups are kept; manual `./deploy.sh` upgrades do the same). Back up PostgreSQL manually before upgrading. The panel is briefly unavailable (~30 seconds) during restart while node forwarding continues uninterrupted.
-
-Manual update (required once if upgrading from `v1.2.10` or earlier so the updater service is installed; back up `.env` and your database first):
+From a private clone on the server:
 
 ```bash
-cd /opt/relay-panel && git pull --quiet && ./deploy.sh
+cd /opt/relay-panel
+git pull --quiet
+sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ```
 
-### Nodes
-Go to **Node Status** → click **Upgrade** (no SSH required; supported for systemd nodes — Docker nodes update by pulling the new image). Before restarting, a node stops accepting new connections, flushes counted traffic, and gives active connections up to 5 seconds to finish (long-lived tunnels/VPNs will reconnect). See [docs/NODE.md#update](docs/NODE.md#update).
-
----
+If your deployment uses published GHCR images from this repository, you can omit `RELAYPANEL_BUILD_LOCAL=1` after the release workflow has published `ghcr.io/bblb-byte/relay-panel-*` images.
 
 ## Documentation
 
 | Document | Description |
-|----------|-------------|
-| [relaypanel.dev](https://relaypanel.dev) | Full user documentation and feature guides |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Installation, configuration, SQLite/PostgreSQL, and backup guide |
-| [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) | HTTPS setup with Caddy or Nginx and `PUBLIC_PANEL_URL` |
-| [docs/NODE.md](docs/NODE.md) ([中文](docs/NODE.zh-CN.md)) | Forwarding node installation, tuning, fd limits, and upgrades |
-| [CHANGELOG.md](CHANGELOG.md) | Panel release history (`v*`) |
-| [CHANGELOG-NODE.md](CHANGELOG-NODE.md) | Node release history (`node-v*`) |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution guidelines and repository parity notes |
-
----
+|---|---|
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Panel deployment, environment variables, SQLite / PostgreSQL, backups |
+| [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) | Caddy / Nginx reverse proxy, HTTPS, `PUBLIC_PANEL_URL` |
+| [docs/NODE.md](docs/NODE.md) ([中文](docs/NODE.zh-CN.md)) | Node installation, tuning, file-descriptor limits, upgrades |
+| [docs/VERSIONS.md](docs/VERSIONS.md) | Release and version synchronization checklist |
+| [CHANGELOG.md](CHANGELOG.md) | Panel changelog (`v*`) |
+| [CHANGELOG-NODE.md](CHANGELOG-NODE.md) | Node changelog (`node-v*`) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Repository conventions |
 
 ## Local Development
 
 ```bash
 cargo build && cargo run -p relay-panel &   # API on :18888
 cd frontend && npm install && npm run dev   # UI on :5173
-cargo test --workspace                      # Rust unit & integration tests
-python3 tests/e2e_test.py                   # End-to-end tests
+cargo test --workspace                      # Rust tests
 ```
 
----
+## License
 
-## Tech Stack
-
-Rust · Axum · Tokio · sqlx · SQLite / PostgreSQL · JWT · React 19 · TypeScript · Ant Design · Docker Compose
-
----
-
-## License & Disclaimer
-
-Licensed under **Apache-2.0** — see [LICENSE](LICENSE).
-
-RelayPanel is an open-source traffic-forwarding tool intended for **personal study, research, and lawful administration only**. Use in compliance with applicable laws and at your own risk. See the full **[Disclaimer](docs/DISCLAIMER.md)**.
+This project is distributed under the **Apache-2.0** license. See [LICENSE](LICENSE). This repository is a modified private edition; the original open-source project and its contributors retain their copyrights.

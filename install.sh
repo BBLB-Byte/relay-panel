@@ -3,12 +3,16 @@
 # RelayPanel one-line installer for Linux (Debian / Ubuntu).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | bash
 #
 # Where GitHub is slow or blocked (mainland China), the repository and the
-# container images are fetched through download mirrors by themselves when
-# GitHub / ghcr.io do not answer; what a mirror delivers is checked against the
-# commit id / image digest that GitHub or a trusted relay reported.
+# container images are fetched through public download mirrors when GitHub /
+# ghcr.io do not answer; what a mirror delivers is checked against the commit
+# id / image digest that GitHub itself reported.
+#
+# This one-line form needs the repository to be public (or usable Git
+# credentials). For a private checkout, clone the repo and run:
+#   RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 #
 # Running it again on an installed panel updates it (fast-forward only).
 #
@@ -29,7 +33,7 @@
 set -euo pipefail
 
 INSTALL_DIR="/opt/relay-panel"
-REPO_URL="https://github.com/MoeShinX/relay-panel.git"
+REPO_URL="https://github.com/BBLB-Byte/relay-panel.git"
 
 # DEBUG=1 shows full git output during clone/pull (default: quiet, clean status
 # lines only). Most users want a clean install log without a wall of git diff
@@ -124,26 +128,25 @@ fi
 # one-line status below is all they need. Set DEBUG=1 to see raw git output.
 #
 # GitHub is used directly first. Where it is slow or blocked, the same URL is
-# tried behind download mirrors (a prefix in front of the full GitHub URL).
-# Same list, order and timeouts as scripts/mirror-lib.sh, which cannot be
+# tried behind public download mirrors (a prefix in front of the full GitHub
+# URL). Same list, order and timeouts as scripts/mirror-lib.sh, which cannot be
 # sourced here because the repository does not exist yet; keep the two (and
 # crates/panel/src/api/system.rs) in sync.
 #
 # What is fetched ends up running as root (deploy.sh), so mirrors never decide
 # what the content is:
-#   - TRUSTED sources are GitHub itself and a trusted relay (the first two
-#     entries). Only they are asked for the commit id of main.
-#   - Every route, the public ones (gh-proxy.com, ghfast.top) included, is then
+#   - Direct GitHub is the only TRUSTED source and the only place the commit id
+#     of main is read from.
+#   - Every route, including public mirrors gh-proxy.com and ghfast.top, is
 #     asked for exactly that commit, and what arrives must BE that commit: git
 #     ids are content hashes, so a match proves the content. No trusted answer
 #     means nothing is fetched at all.
 GITHUB_PREFIXES=(
     ""
-    "https://down.relaypanel.dev/"
     "https://gh-proxy.com/"
     "https://ghfast.top/"
 )
-TRUSTED_COUNT=2
+TRUSTED_COUNT=1
 GIT_ERR="/tmp/relaypanel-git-err"
 # Give up on a transfer that stays under 50 KB/s for 15 s; never ask for a
 # password on a mirror that answers 401.
@@ -155,25 +158,21 @@ route_reachable() { # FULL_REPO_URL
         "${1}/info/refs?service=git-upload-pack" >/dev/null 2>&1
 }
 
-# A name for messages: the relay is shown as "mirror", never by its address.
+# A name for messages: direct GitHub gets a friendly label, mirrors use their host.
 route_label() { # INDEX PREFIX
-    case "$1" in
-        0) echo "GitHub" ;;
-        1) echo "mirror" ;;
-        *)
-            local host="${2#https://}"
-            echo "${host%%/*}"
-            ;;
-    esac
+    if [ "$1" = "0" ]; then
+        echo "GitHub"
+    else
+        local host="${2#https://}"
+        echo "${host%%/*}"
+    fi
 }
 
-# git's own messages quote the URL it was given; do not show the relay's
-# address in them.
 show_git_err() {
-    sed "s#${GITHUB_PREFIXES[1]}#(mirror) #g" "$GIT_ERR" >&2
+    cat "$GIT_ERR" >&2
 }
 
-# The commit id of refs/heads/main from a TRUSTED source only.
+# The commit id of refs/heads/main from direct GitHub only.
 trusted_main_sha() {
     local i prefix label out sha ref
     for ((i = 0; i < TRUSTED_COUNT; i++)); do
@@ -234,7 +233,7 @@ do_fetch() { # FULL_REPO_URL
 }
 
 no_trusted_sha() {
-    fail "Could not get the current commit of main from GitHub or the trusted mirror. Mirrors are not used without a commit id to check their data against; nothing was changed. Check your network and re-run."
+    fail "Could not get the current commit of main from GitHub. Public mirrors are not used without a commit id to check their data against; nothing was changed. Check your network and re-run."
 }
 
 if [ -d "$INSTALL_DIR" ]; then

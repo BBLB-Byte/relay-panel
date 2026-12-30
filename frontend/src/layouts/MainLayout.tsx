@@ -208,7 +208,7 @@ export default function MainLayout() {
   const onMore: MenuProps['onClick'] = ({ key }) => {
     if (key === 'lang') setLang(lang === 'zh-CN' ? 'en-US' : 'zh-CN');
     else if (key === 'password') setChangePwOpen(true);
-    else if (key === 'github') window.open('https://github.com/MoeShinX/relay-panel', '_blank', 'noopener,noreferrer');
+    else if (key === 'github') window.open('https://github.com/BBLB-Byte/relay-panel', '_blank', 'noopener,noreferrer');
     else if (key === 'logout') logout();
   };
 
@@ -317,7 +317,7 @@ export default function MainLayout() {
                     type="text"
                     size="small"
                     icon={<GithubOutlined />}
-                    href="https://github.com/MoeShinX/relay-panel"
+                    href="https://github.com/BBLB-Byte/relay-panel"
                     target="_blank"
                     rel="noopener noreferrer"
                     aria-label="GitHub"

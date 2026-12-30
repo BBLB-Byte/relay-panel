@@ -184,18 +184,19 @@ if [ "$TRACK" = "panel" ]; then
     # v1.2: the tag may be a literal (:1.1.0) OR an env-var override with a
     # default (${RELAYPANEL_PANEL_TAG:-1.1.0}); match the version anywhere on
     # the panel image line.
-    if grep -E "image:.*ghcr\.io/moeshinx/relay-panel-panel.*${VERSION}([^0-9.]|$)" docker-compose.release.yaml >/dev/null 2>&1; then
+    if grep -E "image:.*ghcr\.io/bblb-byte/relay-panel-panel.*${VERSION}([^0-9.]|$)" docker-compose.release.yaml >/dev/null 2>&1; then
         ok "docker-compose.release.yaml panel image tag includes ${VERSION}"
     else
         fail "docker-compose.release.yaml: panel image tag ${VERSION} not found"
     fi
 
-    # README dynamic release badge (reflects the latest GitHub panel release)
+    # README must point at this private repository. Public release badges are
+    # optional while the repository is private.
     for rf in README.md README.zh-CN.md; do
-        if grep -q "github/v/release" "$rf" 2>/dev/null; then
-            ok "$rf has dynamic release badge"
+        if grep -q "github.com/BBLB-Byte/relay-panel" "$rf" 2>/dev/null; then
+            ok "$rf links to the BBLB-Byte repository"
         else
-            fail "$rf: dynamic release badge (github/v/release) not found"
+            fail "$rf: repository link (github.com/BBLB-Byte/relay-panel) not found"
         fi
     done
 
@@ -233,7 +234,7 @@ else
     # v1.2: the tag may be a literal (:1.1.0) OR an env-var override with a
     # default (${RELAYPANEL_NODE_TAG:-1.1.0}); match the version anywhere on
     # the node image line.
-    if grep -E "image:.*ghcr\.io/moeshinx/relay-panel-node.*${VERSION}([^0-9.]|$)" docker-compose.release.yaml >/dev/null 2>&1; then
+    if grep -E "image:.*ghcr\.io/bblb-byte/relay-panel-node.*${VERSION}([^0-9.]|$)" docker-compose.release.yaml >/dev/null 2>&1; then
         ok "docker-compose.release.yaml node image tag includes ${VERSION}"
     else
         fail "docker-compose.release.yaml: node image tag ${VERSION} not found"

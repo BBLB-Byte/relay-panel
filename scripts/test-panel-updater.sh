@@ -11,7 +11,14 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REAL_CP="$(command -v cp)"
-PY="$(command -v python3 || command -v python)"
+if python3 -c 'import json' >/dev/null 2>&1; then
+    PY=python3
+elif python -c 'import json' >/dev/null 2>&1; then
+    PY=python
+else
+    echo "python3 or python is required" >&2
+    exit 1
+fi
 FAILS=0
 MAIN_SHA=1111111111111111111111111111111111111111
 OTHER_SHA=2222222222222222222222222222222222222222
@@ -35,7 +42,7 @@ setup() {
     echo "$1" > "$STATE/version"
     echo "$MAIN_SHA" > "$STATE/main-sha"
     : > "$STATE/git-calls"; : > "$STATE/probe-calls"
-    compose() { printf 'services:\n  panel:\n    image: ghcr.io/moeshinx/relay-panel-panel:${RELAYPANEL_PANEL_TAG:-%s}\n' "$1"; }
+    compose() { printf 'services:\n  panel:\n    image: ghcr.io/bblb-byte/relay-panel-panel:${RELAYPANEL_PANEL_TAG:-%s}\n' "$1"; }
     compose "$1" > "$REPO/docker-compose.release.yaml"
     compose "$2" > "$STATE/compose-after-pull"
     : > "$REPO/.env"
@@ -188,8 +195,7 @@ check "log tail carries git's error" message_has "local changes would be overwri
 check "status is valid JSON" valid_json
 check "nothing was stopped" bash -c "! grep -q stop '$STATE/docker-calls' 2>/dev/null"
 
-DOWN='https://down.relaypanel.dev/'
-REPO_URL='https://github.com/MoeShinX/relay-panel.git'
+REPO_URL='https://github.com/BBLB-Byte/relay-panel.git'
 
 echo "fast-forward refused (diverged history or local changes)"
 setup 1.2.10 1.2.11
@@ -198,7 +204,7 @@ run_updater
 check "reports failed" state_is failed
 check "blames the local repository, not the network" message_has "cannot be fast-forwarded"
 check "main was fetched from the first route only" bash -c "[ \$(grep -c ' fetch ' '$STATE/git-calls') -eq 1 ]"
-check "no other mirror is tried for a merge problem" bash -c "! grep -q 'down.relaypanel.dev' '$STATE/git-calls'"
+check "no public mirror is tried for a merge problem" bash -c "! grep -q 'gh-proxy.com' '$STATE/git-calls'"
 check "status is valid JSON" valid_json
 
 echo "GitHub direct is tried first"
@@ -209,26 +215,25 @@ check "fetches github.com directly" bash -c "[ \"\$(grep ' fetch ' '$STATE/git-c
 check "fast-forwards only" grep -q "merge --ff-only" "$STATE/git-calls"
 check "origin is never rewritten" bash -c "! grep -q 'set-url' '$STATE/git-calls'"
 
-echo "direct GitHub unreachable, the second route works"
+echo "direct GitHub unreachable: public mirrors cannot supply the commit id"
 setup 1.2.10 1.2.11
-echo 1.2.11 > "$STATE/next-version"
-echo "$DOWN" > "$STATE/git-routes"
+echo "https://gh-proxy.com/" > "$STATE/git-routes"
 run_updater
-check "reports succeeded" state_is succeeded
-check "fetched through the project's mirror" bash -c "[ \"\$(grep ' fetch ' '$STATE/git-calls' | grep -o 'http[^ ]*')\" = '${DOWN}${REPO_URL}' ]"
+check "reports failed" state_is failed
+check "says GitHub could not be reached" message_has "could not be reached"
+check "nothing was fetched through a public mirror" bash -c "! grep -q ' fetch ' '$STATE/git-calls'"
 check "the direct route was probed first" bash -c "head -n1 '$STATE/probe-calls' | grep -q 'probe https://github.com/'"
-check "the log says which route (the relay is called mirror, not named)" bash -c "grep -q \"via mirror\" \"$T/updater.log\" && ! grep -q relaypanel \"$T/updater.log\""
 check "status is valid JSON" valid_json
 
-echo "direct answers ls-remote but the transfer fails, the next route works"
+echo "direct answers ls-remote but the transfer fails, the public mirror works"
 setup 1.2.10 1.2.10
 echo "https://gh-proxy.com/" > "$STATE/git-fetch-routes"
 run_updater
 check "reports up_to_date" state_is up_to_date
-check "tried direct, then down.relaypanel.dev, then gh-proxy" bash -c "[ \"\$(grep ' fetch ' '$STATE/git-calls' | grep -o 'http[^ ]*' | tr '\n' ' ')\" = '${REPO_URL} ${DOWN}${REPO_URL} https://gh-proxy.com/${REPO_URL} ' ]"
+check "tried direct, then gh-proxy.com" bash -c "[ \"\$(grep ' fetch ' '$STATE/git-calls' | grep -o 'http[^ ]*' | tr '\n' ' ')\" = '${REPO_URL} https://gh-proxy.com/${REPO_URL} ' ]"
 check "asked for the commit id, not the branch" bash -c "grep ' fetch ' '$STATE/git-calls' | grep -q ' $MAIN_SHA\$'"
 
-echo "the commit id comes from trusted sources only"
+echo "the commit id comes from direct GitHub only"
 setup 1.2.10 1.2.11
 printf 'https://gh-proxy.com/\nhttps://ghfast.top/\n' > "$STATE/git-routes"
 run_updater

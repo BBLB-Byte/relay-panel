@@ -37,13 +37,17 @@ uname -m
 
 ## 安装
 
-### 方式 A：一行脚本（推荐）
+> 当前仓库为私有仓库。在公开仓库并发布 Release 之前，未认证的 Raw GitHub
+> 地址和公开下载资产不可用。私有使用时，请在节点服务器上克隆本仓库并执行
+> `cargo build --release -p relay-node` 本地构建，或为下载流程配置 GitHub 凭据。
+
+### 方式 A：一行脚本（仓库公开后使用）
 
 这是推荐方式。脚本会自动检测架构、从 GitHub Releases 下载对应二进制、
 写好 systemd 服务并启动：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <NODE_TOKEN> \
   -u https://your-panel.example.com
 ```
@@ -76,7 +80,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/sc
 ARCH=amd64   # 或 arm64
 VERSION=1.0.3
 curl -fL -o relay-node \
-  "https://github.com/MoeShinX/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
+  "https://github.com/BBLB-Byte/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
 
 # 2. 加可执行权限，放到固定位置
 chmod +x relay-node
@@ -306,7 +310,7 @@ SSH 登录节点。
 不用自己记：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <NODE_TOKEN> \
   -u https://your-panel.example.com
 ```
@@ -349,7 +353,7 @@ rm -rf /opt/relay-node
 
 ## 故障排查
 
-> 完整版(含面板部署问题)在 **[relaypanel.dev/troubleshooting](https://relaypanel.dev/troubleshooting.html)**。下面是节点侧的速查。
+> 面板部署与排查请见 **[DEPLOYMENT.md](DEPLOYMENT.md)**。下面是节点侧的速查。
 
 ### 节点在面板里显示「离线」
 - 检查 `systemctl status relay-node` 是否 `active (running)`
@@ -445,12 +449,12 @@ GitHub Releases 在国内访问可能很慢。可以：
 VERSION=1.0.3
 ARCH=amd64   # 或 arm64
 curl -fL -o relay-node \
-  "https://github.com/MoeShinX/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
+  "https://github.com/BBLB-Byte/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
 ```
 
 然后按[手动 systemd 配置](#手动-systemd-配置)运行。
 
-所有已发布版本和资产见 [Releases 页面](https://github.com/MoeShinX/relay-panel/releases)。
+所有已发布版本和资产见 [Releases 页面](https://github.com/BBLB-Byte/relay-panel/releases)。
 
 ---
 

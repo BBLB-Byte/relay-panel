@@ -10,14 +10,27 @@ only supported runtime.
 
 ---
 
-## One-line install
+## Private repository deployment
 
-The easiest path — a single command that installs `git`/`curl`/`ca-certificates`/`openssl`,
-clones the repo into `/opt/relay-panel`, then runs `deploy.sh` (which installs
-Docker, generates secrets, builds, and verifies):
+The repository is currently private. Configure GitHub SSH access (or HTTPS
+credentials) on the server, clone your repository, and build locally:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/install.sh | bash
+git clone git@github.com:BBLB-Byte/relay-panel.git /opt/relay-panel
+cd /opt/relay-panel
+sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+```
+
+`deploy.sh` installs Docker if needed, generates secrets, builds the images from
+the local checkout, and verifies the panel health endpoint.
+
+## Public one-line install
+
+After the repository is made public, the one-line installer can clone it into
+`/opt/relay-panel` and run `deploy.sh` automatically:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | bash
 ```
 
 Run as root (default on most VPS / cloud servers). If logged in as a non-root
@@ -47,11 +60,11 @@ Two ways to run the stack:
 
 | Mode | What it does | When to use |
 |------|-------------|-------------|
-| **Pre-built (default)** | Pulls images from GHCR (`ghcr.io/moeshinx/relay-panel-*:x.y.z`). No compilation on the server. | **Recommended** for production. Fast (~30s). |
-| **Source build** | Builds images locally from source (`docker-compose.yaml`). | Development, offline servers, or custom modifications. |
+| **Source build** | Builds images locally from source (`docker-compose.yaml`). | Private repository, development, offline servers, or custom modifications. |
+| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Available after this repository publishes GHCR images. |
 
 `deploy.sh` picks the mode automatically:
-- Default → pre-built (`docker-compose.release.yaml`)
+- Default → pre-built (`docker-compose.release.yaml`) when available
 - `RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh` → source build (`docker-compose.yaml`)
 
 ---
@@ -67,12 +80,25 @@ Go to Device Groups → Add Group (type: inbound) → copy the **Install Command
 
 ### 2. Run on the node server
 
+While this repository is private, unauthenticated Raw GitHub URLs are not
+available. Clone the repository on the node server with GitHub credentials and
+build the node locally:
+
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+git clone git@github.com:BBLB-Byte/relay-panel.git
+cd relay-panel
+cargo build --release -p relay-node
+```
+
+After the repository is public and node releases are published, use the
+installer from this repository:
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <token> -u http://<panel-ip>:18888
 ```
 
-This downloads the static binary, writes a systemd service, and starts it.
+The installer downloads the static binary, writes a systemd service, and starts it.
 
 ### 3. Verify
 
@@ -99,7 +125,7 @@ rm -rf /opt/relay-node
 ### 1. Clone
 
 ```bash
-git clone https://github.com/MoeShinX/relay-panel.git
+git clone git@github.com:BBLB-Byte/relay-panel.git
 cd relay-panel
 ```
 
@@ -417,14 +443,10 @@ per-binary systemd service — both run inside containers.
 
 ## Troubleshooting
 
-The full, maintained troubleshooting guide lives at
-**[relaypanel.dev/troubleshooting](https://relaypanel.dev/troubleshooting.html)**
-— panel deployment (PoolTimedOut, PG auth, leftover networks, panel not
-reachable) and node problems (offline, forwarding broken, connection count
-stuck) with the actual commands to run. It is kept in one place so the two
-don't drift apart.
+For node-side troubleshooting, see **[NODE.md](NODE.md)** (Chinese:
+**[NODE.zh-CN.md](NODE.zh-CN.md)**).
 
-The first-resort checks, for when you don't want to leave this file:
+The first-resort panel checks:
 
 | Symptom | Fix |
 |---------|-----|

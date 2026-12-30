@@ -39,13 +39,19 @@ manually if you install by hand (see below).
 
 ## Install
 
-### Option A: One-line installer (recommended)
+> This repository is currently private. Unauthenticated Raw GitHub URLs and
+> public release assets are unavailable until the repository is made public.
+> For private use, clone the repository on the node server and build locally
+> with `cargo build --release -p relay-node`, or provide GitHub credentials to
+> your download workflow.
+
+### Option A: One-line installer (after publishing the repository)
 
 This is the supported path. It detects the architecture, downloads the right
 binary from GitHub Releases, writes a systemd service, and starts it.
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <NODE_TOKEN> \
   -u https://your-panel.example.com
 ```
@@ -79,7 +85,7 @@ server where you copy the binary over manually).
 ARCH=amd64   # or arm64
 VERSION=1.0.3
 curl -fL -o relay-node \
-  "https://github.com/MoeShinX/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
+  "https://github.com/BBLB-Byte/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
 
 # 2. Make it executable and put it somewhere
 chmod +x relay-node
@@ -362,7 +368,7 @@ carries the correct `-t <NODE_TOKEN> -u <PANEL_URL>`, so you don't have to
 remember them:
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <NODE_TOKEN> \
   -u https://your-panel.example.com
 ```
@@ -413,7 +419,7 @@ rm -rf /opt/relay-node
 
 ## Troubleshooting
 
-> The full guide, including panel-deployment issues, is at **[relaypanel.dev/troubleshooting](https://relaypanel.dev/en/troubleshooting.html)**. Below is the node-side quick reference.
+> For panel deployment and troubleshooting, see **[DEPLOYMENT.md](DEPLOYMENT.md)**. Below is the node-side quick reference.
 
 ### Node shows "offline" in the panel
 - Check `systemctl status relay-node` is `active (running)`
@@ -519,13 +525,13 @@ directly and install by hand (see [Manual install](#option-b-manual-install)):
 VERSION=1.0.3
 ARCH=amd64   # or arm64
 curl -fL -o relay-node \
-  "https://github.com/MoeShinX/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
+  "https://github.com/BBLB-Byte/relay-panel/releases/download/v${VERSION}/relay-node-linux-${ARCH}"
 ```
 
 Then follow the [Manual systemd setup](#manual-systemd-setup) to run it.
 
 All released versions and their assets are listed on the
-[Releases page](https://github.com/MoeShinX/relay-panel/releases).
+[Releases page](https://github.com/BBLB-Byte/relay-panel/releases).
 
 ---
 

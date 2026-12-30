@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 
-const REPO: &str = "MoeShinX/relay-panel";
+const REPO: &str = "BBLB-Byte/relay-panel";
 const CACHE_TTL: Duration = Duration::from_secs(1800); // 30 minutes
 
 /// Cached GitHub Release info. Shared across all requests via AppState.
@@ -213,27 +213,22 @@ fn classify_tag(tag: &str) -> Option<(ReleaseTrack, semver::Version)> {
 /// ship a stable 1.0 and only want to notify users about stable releases.
 const ALLOW_PRERELEASE_UPDATES: bool = true;
 
-/// GitHub URL prefixes, tried in order, for the version lookup. The empty
-/// prefix is a direct connection; the other is the trusted relay, which serves
-/// the same URLs for networks where GitHub is slow or blocked. A prefixed URL
-/// is the prefix followed by the full GitHub URL.
-///
-/// TRUSTED SOURCES ONLY. The public accelerators (gh-proxy.com, ghfast.top,
-/// ...) are deliberately absent: the answer here decides which version the
-/// panel offers to install as root, and nothing can be checked against it.
+/// Trusted GitHub URL prefixes for the version lookup. Only direct GitHub is
+/// trusted: public accelerators are deliberately absent because the answer
+/// here decides which version the panel offers to install as root, and nothing
+/// can be checked against it.
 ///
 /// Keep in sync with the trusted entries of `scripts/mirror-lib.sh` and
 /// `install.sh`.
-const TRUSTED_PREFIXES: &[&str] = &["", "https://down.relaypanel.dev/"];
+const TRUSTED_PREFIXES: &[&str] = &[""];
 
 /// Connect timeout per attempt; the total (headers + body) is 10 seconds.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Messages (and the log) must not show the relay's address: a URL is shown
-/// with the relay's prefix replaced by "(mirror) ".
+/// Direct GitHub URLs are safe to show in logs and error messages unchanged.
 fn scrub(text: &str) -> String {
-    text.replace(TRUSTED_PREFIXES[1], "(mirror) ")
+    text.to_string()
 }
 
 fn with_prefix(prefix: &str, url: &str) -> String {
@@ -338,10 +333,9 @@ fn release_from_cargo_version(tag_prefix: &str, v: semver::Version) -> Option<Gi
 /// body of a 2xx answer, or an error message), trying in order:
 ///
 /// 1. the GitHub API, directly;
-/// 2. the GitHub API through the trusted relay;
-/// 3. FALLBACK ONLY: the `version` in `main`'s `crates/panel/Cargo.toml` and
-///    `crates/node/Cargo.toml`, fetched directly, then through the trusted
-///    relay. Public accelerators are never asked.
+/// 2. FALLBACK ONLY: the `version` in `main`'s `crates/panel/Cargo.toml` and
+///    `crates/node/Cargo.toml`, fetched directly from GitHub. Public
+///    accelerators are never asked.
 ///
 /// Step 3 exists for networks where the API is unreachable or rate limited
 /// (unauthenticated callers get 60 requests/hour/IP). It cannot see the
@@ -425,11 +419,7 @@ where
         let node = node_body.ok().and_then(|b| parse_cargo_package_version(&b));
         if let (Some(p), Some(n)) = (panel, node) {
             tracing::warn!(
-                route = if prefix.is_empty() {
-                    "direct"
-                } else {
-                    "mirror"
-                },
+                route = "direct",
                 "version-check: GitHub API unreachable; using the versions in Cargo.toml on main"
             );
             return Ok(CachedReleases {
@@ -712,7 +702,7 @@ mod tests {
         // Real-world v0.2.0 shape: body is null
         let json = r#"{
             "tag_name": "v0.2.0",
-            "html_url": "https://github.com/MoeShinX/relay-panel/releases/tag/v0.2.0",
+            "html_url": "https://github.com/BBLB-Byte/relay-panel/releases/tag/v0.2.0",
             "body": null,
             "published_at": "2026-05-01T00:00:00Z",
             "draft": false,
@@ -1004,13 +994,12 @@ mod tests {
     use std::sync::Mutex;
 
     const API_DIRECT: &str =
-        "https://api.github.com/repos/MoeShinX/relay-panel/releases?per_page=100";
-    const API_DOWN: &str = "https://down.relaypanel.dev/https://api.github.com/repos/MoeShinX/relay-panel/releases?per_page=100";
+        "https://api.github.com/repos/BBLB-Byte/relay-panel/releases?per_page=100";
     const PANEL_TOML: &str = "crates/panel/Cargo.toml";
     const NODE_TOML: &str = "crates/node/Cargo.toml";
 
     fn raw(prefix: &str, path: &str) -> String {
-        format!("{prefix}https://raw.githubusercontent.com/MoeShinX/relay-panel/main/{path}")
+        format!("{prefix}https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/{path}")
     }
 
     fn toml_with_version(name: &str, v: &str) -> String {
@@ -1019,8 +1008,7 @@ mod tests {
 
     /// Drive `fetch_releases_with` against a scripted network: `script` maps a
     /// URL to its answer (anything not listed fails). Returns the result and
-    /// the URLs asked for, in order (the two Cargo.toml fetches of one route
-    /// are issued together, so they are compared sorted where needed).
+    /// the URLs asked for, in order.
     async fn run_scripted(
         script: Vec<(String, Result<String, String>)>,
     ) -> (Result<CachedReleases, String>, Vec<String>) {
@@ -1044,40 +1032,23 @@ mod tests {
     ]"#;
 
     #[test]
-    fn prefixed_urls_are_prefix_then_full_github_url() {
+    fn direct_urls_are_built_without_rewriting() {
         assert_eq!(with_prefix("", &releases_api_url()), API_DIRECT);
         assert_eq!(
-            with_prefix("https://down.relaypanel.dev/", &releases_api_url()),
-            API_DOWN
-        );
-        assert_eq!(
-            with_prefix("https://down.relaypanel.dev/", &raw_cargo_toml_url("node")),
-            "https://down.relaypanel.dev/https://raw.githubusercontent.com/MoeShinX/relay-panel/main/crates/node/Cargo.toml"
+            raw("", NODE_TOML),
+            "https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/crates/node/Cargo.toml"
         );
     }
 
     #[test]
-    fn the_relay_address_is_scrubbed_from_messages() {
-        let shown = scrub(&format!(
-            "error sending request for url ({}https://api.github.com/x)",
-            TRUSTED_PREFIXES[1]
-        ));
-        assert_eq!(
-            shown,
-            "error sending request for url ((mirror) https://api.github.com/x)"
-        );
-        assert!(!shown.contains(TRUSTED_PREFIXES[1]));
-        // Direct and public URLs are shown as they are.
-        assert_eq!(
-            scrub("https://api.github.com/x"),
-            "https://api.github.com/x"
-        );
+    fn direct_github_urls_are_safe_to_log() {
+        let shown = scrub("https://api.github.com/x");
+        assert_eq!(shown, "https://api.github.com/x");
     }
 
     #[test]
-    fn only_trusted_prefixes_are_ever_used() {
-        assert_eq!(TRUSTED_PREFIXES, &["", "https://down.relaypanel.dev/"]);
-        assert!(TRUSTED_PREFIXES[1..].iter().all(|p| p.ends_with('/')));
+    fn only_direct_github_is_trusted_for_version_checks() {
+        assert_eq!(TRUSTED_PREFIXES, &[""]);
     }
 
     #[test]
@@ -1129,24 +1100,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn api_through_down_proxy_when_direct_fails() {
-        let (res, calls) = run_scripted(vec![
-            (API_DIRECT.into(), Err("network: timed out".into())),
-            (API_DOWN.into(), Ok(ONE_PANEL_ONE_NODE.into())),
-        ])
-        .await;
-        let r = res.unwrap();
-        assert_eq!(r.panel.unwrap().tag_name, "v1.2.15");
-        assert_eq!(calls, vec![API_DIRECT.to_string(), API_DOWN.to_string()]);
-    }
-
-    #[tokio::test]
-    async fn api_http_error_or_garbage_moves_on_to_the_next_route() {
-        // 403 (rate limited) on the direct call, an HTML error page from the
-        // proxy: both count as "this route failed", not as an empty list.
+    async fn api_error_falls_back_to_direct_cargo_toml() {
         let (res, calls) = run_scripted(vec![
             (API_DIRECT.into(), Err("HTTP 403".into())),
-            (API_DOWN.into(), Ok("<html>bad gateway</html>".into())),
             (
                 raw("", PANEL_TOML),
                 Ok(toml_with_version("relay-panel", "1.2.15")),
@@ -1160,8 +1116,14 @@ mod tests {
         let r = res.unwrap();
         assert_eq!(r.panel.unwrap().tag_name, "v1.2.15");
         assert_eq!(r.node.unwrap().tag_name, "node-v1.2.9");
-        assert_eq!(calls[0], API_DIRECT);
-        assert_eq!(calls[1], API_DOWN);
+        assert_eq!(
+            calls,
+            vec![
+                API_DIRECT.to_string(),
+                raw("", PANEL_TOML),
+                raw("", NODE_TOML),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -1173,20 +1135,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cargo_toml_fallback_walks_the_trusted_prefixes_in_order() {
-        // API dead everywhere; raw: direct has only the panel file (half an
-        // answer is not used), the relay has both.
+    async fn cargo_toml_fallback_uses_both_files_from_direct_github() {
         let (res, calls) = run_scripted(vec![
             (
                 raw("", PANEL_TOML),
                 Ok(toml_with_version("relay-panel", "1.2.16")),
             ),
             (
-                raw("https://down.relaypanel.dev/", PANEL_TOML),
-                Ok(toml_with_version("relay-panel", "1.2.16")),
-            ),
-            (
-                raw("https://down.relaypanel.dev/", NODE_TOML),
+                raw("", NODE_TOML),
                 Ok(toml_with_version("relay-node", "1.2.10")),
             ),
         ])
@@ -1196,26 +1152,24 @@ mod tests {
         let node = r.node.unwrap();
         assert_eq!(panel.tag_name, "v1.2.16");
         assert_eq!(node.tag_name, "node-v1.2.10");
-        // No notes or date, but a usable link; nothing the frontend cannot show.
         assert_eq!(
             panel.html_url.as_deref(),
-            Some("https://github.com/MoeShinX/relay-panel/releases/tag/v1.2.16")
+            Some("https://github.com/BBLB-Byte/relay-panel/releases/tag/v1.2.16")
         );
         assert_eq!(
             node.html_url.as_deref(),
-            Some("https://github.com/MoeShinX/relay-panel/releases/tag/node-v1.2.10")
+            Some("https://github.com/BBLB-Byte/relay-panel/releases/tag/node-v1.2.10")
         );
         assert!(panel.body.is_none() && panel.published_at.is_none());
         assert!(!panel.draft && !panel.prerelease);
-
-        // Order: both API routes, then the raw routes, each asking for the
-        // panel and node files together.
-        let mut expected: Vec<String> = vec![API_DIRECT.into(), API_DOWN.into()];
-        for p in TRUSTED_PREFIXES {
-            expected.push(raw(p, PANEL_TOML));
-            expected.push(raw(p, NODE_TOML));
-        }
-        assert_eq!(calls, expected);
+        assert_eq!(
+            calls,
+            vec![
+                API_DIRECT.to_string(),
+                raw("", PANEL_TOML),
+                raw("", NODE_TOML),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -1232,8 +1186,8 @@ mod tests {
         ])
         .await;
         assert!(res.is_ok());
-        // API x2, direct raw x2 - and nothing after.
-        assert_eq!(calls.len(), 4);
+        // Direct API, then the two direct raw files - and nothing after.
+        assert_eq!(calls.len(), 3);
     }
 
     #[tokio::test]
@@ -1244,7 +1198,7 @@ mod tests {
         )])
         .await;
         assert_eq!(res.err().as_deref(), Some("network: connect timed out"));
-        assert_eq!(calls.len(), 2 + 2 * TRUSTED_PREFIXES.len());
+        assert_eq!(calls.len(), 1 + 2 * TRUSTED_PREFIXES.len());
     }
 
     /// A public accelerator could serve a forged version, so it is never asked,

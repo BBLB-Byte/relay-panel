@@ -1,57 +1,31 @@
-<p align="center">
-  <img src="frontend/public/favicon.svg" width="80" height="80" alt="RelayPanel Logo" />
-</p>
+# RelayPanel — BBLB-Byte 私有自用版
 
-<h1 align="center">RelayPanel</h1>
+面向个人使用的单管理员 TCP/UDP 端口转发管理面板。
 
-<p align="center">
-  <strong>自托管 TCP/UDP 端口转发与流量管理面板</strong>
-</p>
+- 仓库：[BBLB-Byte/relay-panel](https://github.com/BBLB-Byte/relay-panel)
+- 许可证：[Apache-2.0](LICENSE)
+- English documentation: [README.md](README.md)
 
-<p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://relaypanel.dev">使用文档</a>
-</p>
+## 关于本版本
 
-<p align="center">
-  <a href="https://github.com/MoeShinX/relay-panel/releases/latest"><img src="https://img.shields.io/github/v/release/MoeShinX/relay-panel?style=flat-square&label=Release&color=5b4cc4" alt="Release" /></a>
-  <a href="https://github.com/MoeShinX/relay-panel/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MoeShinX/relay-panel/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/MoeShinX/relay-panel?style=flat-square&label=License&color=blue" alt="License" /></a>
-  <a href="https://relaypanel.dev"><img src="https://img.shields.io/badge/Docs-relaypanel.dev-5b4cc4?style=flat-square" alt="Docs" /></a>
-</p>
+本仓库是仅用于个人部署和维护的私有版本，已精简为单管理员模式：
 
-<p align="center">
-  基于 Rust 与 React 构建，通过 Web UI 统一管理 TCP/UDP 转发规则、设备分组与实时节点状态。<br/>
-  <strong>Panel ~7 MB + Node ~4 MB</strong> · Docker Compose · SQLite / PostgreSQL · amd64 &amp; arm64
-</p>
-
----
+- **已移除：** 套餐商店、套餐管理、卡密管理、充值与计费界面
+- **已移除：** 公开注册与注册设置
+- **已移除：** 用户管理页面及其 HTTP 接口
+- **已移除：** 公告管理、邮件 / SMTP 通知、基础设置和系统设置
+- **保留：** 转发规则、设备分组、节点状态、网络监控、流量历史、操作审计、站点设置、Telegram 通知与个人中心
+- **新增：** 个人中心支持修改当前账号的用户名，修改密码功能保持不变
 
 ## 功能特性
 
-### 转发与连接治理
-- **多目标 TCP/UDP 转发** — 支持故障转移与轮询负载均衡、目标熔断自动恢复，以及跟随 DDNS 变更的域名目标。
-- **PROXY protocol 与多跳级联** — 可将真实客户端 IP 透传给后端目标，支持节点套节点场景。
-- **限速与连接控制** — 支持按规则配置上下行限速、并发连接数上限，节点侧统一文件描述符预算；支持一键诊断与单条 / 批量 / 定时重启（断开旧连接并重建监听）。
-- **回环访问防护** — 节点侧按 DNS 解析后的真实地址拦截规则访问本机回环和链路本地地址。
-
-### 节点状态与网络监控
-- **实时节点监控** — 查看 CPU（含型号）、内存、磁盘、实时上下行速率、节点转发连接数（管理员还可查看 Linux 主机 TCP/UDP 连接数）、地区识别，以及掉线 Telegram 告警。
-- **免 SSH 一键升级节点** — 在面板中直接升级 systemd 节点，重启前优雅收尾现有连接（最长等待 5 秒）。
-- **网络监控（延迟矩阵）** — 按设备分组定时探测三网 TCP / ICMP 延迟、丢包与慢握手；提供健康度概览、综合排名对比矩阵、单节点趋势聚焦与近况色块条。
-
-### 流量分析与设备分组
-- **流量可视化** — 按规则与线路计量，近 1 / 7 / 30 天趋势图按线路分色堆叠，清晰定位流量消耗来源。
-- **设备分组** — 统一管理入口与出口分组、线路倍率和可用节点；设备分组可隐藏，卸载或更换节点不影响已有规则。
-
-### 轻量、易部署与安全
-- **极简资源占用** — Rust（Axum + Tokio + sqlx）后端与静态节点二进制，支持 `linux/amd64`（兼容无 AVX2 的老款 CPU）与 `linux/arm64`。
-- **双数据库支持** — 内置零配置 SQLite（升级前自动备份），也支持 PostgreSQL。
-- **HTTPS 与移动端适配** — 内置直连、Caddy 自动签发 HTTPS、以及外部 Nginx/Caddy 反代模式；桌面端与手机端均可操作，支持中英文一键切换。
-- **默认安全策略** — 首次启动生成随机初始 `admin` 密码并强制登录修改，采用 JWT 会话、节点 Bearer Token 鉴权与操作审计日志。
-
-完整功能说明与使用文档：**[relaypanel.dev](https://relaypanel.dev)**
-
----
+- 多目标 TCP/UDP 转发，支持故障转移、轮询负载均衡、DDNS 目标与目标熔断恢复
+- PROXY protocol 与多跳级联
+- 按规则设置上下行限速与最大并发连接数，支持诊断及单条 / 批量 / 定时重启
+- 节点状态监控、Telegram 告警、systemd 节点一键升级与 TCP/ICMP 网络监控
+- 近 1 / 7 / 30 天流量趋势图与设备分组管理
+- 单管理员安全策略：随机一次性初始 `admin` 密码、首次登录强制改密、JWT 会话、节点 Bearer Token 与操作审计
+- 无公开注册入口，无多用户管理入口
 
 ## 界面预览
 
@@ -78,45 +52,71 @@
   </tr>
 </table>
 
-<sub>截图中的线路和地址均为演示用虚构数据。点击图片可查看大图。</sub>
-
----
+<sub>截图中的线路和地址均为演示用虚构数据。</sub>
 
 ## 快速开始
 
+### 环境要求
+
+- Debian / Ubuntu 服务器（或其他已安装 Docker 与 Docker Compose 的 Linux 主机）
+- 对私有仓库 `BBLB-Byte/relay-panel` 有访问权限的 Git 凭据（SSH Key 或已登录的 HTTPS 凭据）
+- 首次部署需要 `sudo` 权限
+
 ### 1. 部署面板
 
-在 Debian / Ubuntu 服务器上运行一条命令（通过 Docker Compose 拉取预构建多架构镜像）：
+仓库当前为私有仓库，请使用有权限的 GitHub 账号克隆：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/install.sh | bash
+git clone git@github.com:BBLB-Byte/relay-panel.git
+cd relay-panel
 ```
 
-> **提示**：大陆服务器上如无法直连 GitHub，安装与更新脚本会自动切换至下载镜像，无需额外配置。
+在仓库目录内构建并启动。`RELAYPANEL_BUILD_LOCAL=1` 会直接使用当前仓库构建镜像，不依赖尚未发布的公开镜像：
 
-> **初始管理员密码**：首次启动不再使用固定默认密码。随机生成的 `admin` 密码会在面板日志中打印一次（`docker compose logs panel`），也可通过环境变量 `ADMIN_INITIAL_PASSWORD` 预设；首次登录强制修改密码。如果遗忘或未看到，可在部署目录运行以下命令重新生成：
-> ```bash
-> docker compose exec panel relaypanel-entrypoint ./relay-panel reset-admin-password
-> ```
+```bash
+sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
+```
+
+`deploy.sh` 会自动生成 `.env`、启动面板并检查 `/api/v1/health`。首次启动的初始管理员密码会打印在面板日志中：
+
+```bash
+docker compose logs panel
+```
+
+访问 `http://<服务器IP>:18888`，使用 `admin` 登录并按提示修改密码。
+
+如果之后忘记管理员密码：
+
+```bash
+docker compose exec panel relaypanel-entrypoint ./relay-panel reset-admin-password
+```
 
 ### 2. 接入转发节点
 
-1. 登录面板，进入 **设备分组** → **新建分组**，复制生成的 **安装命令**。
-2. 在转发节点服务器上执行（轻量裸机 systemd 服务，脚本兼顾安装和升级）：
+1. 登录面板，进入 **设备分组** → **新建分组**，复制节点令牌。
+2. 在节点服务器上，可以先用本私有仓库直接构建：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+git clone git@github.com:BBLB-Byte/relay-panel.git
+cd relay-panel
+cargo build --release -p relay-node
+```
+
+或者，在仓库公开并发布节点 Release 后，使用本仓库的安装脚本：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
   -t <node-token> -u https://<你的面板域名>
 ```
 
-HTTPS 反向代理、PostgreSQL 配置或 Docker 节点部署详见 **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**、**[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md)** 与 **[docs/NODE.zh-CN.md](docs/NODE.zh-CN.md)**。
+> 仓库保持私有时，未认证的 Raw GitHub 地址无法直接访问。请使用本地克隆构建，或在部署环境中配置可访问私有仓库的 GitHub 凭据。
 
----
+详细配置见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)、[docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) 和 [docs/NODE.zh-CN.md](docs/NODE.zh-CN.md)。
 
 ## 系统架构
 
 ```text
-  浏览器 (React UI)               relay-node (Tokio TCP/UDP)
+   浏览器 (React UI)               relay-node (Tokio TCP/UDP)
          │                                    ▲
          ▼                                    │
     relay-panel   ◄─── WebSocket 配置推送 + HTTP 状态上报 ───┘
@@ -125,59 +125,40 @@ HTTPS 反向代理、PostgreSQL 配置或 Docker 节点部署详见 **[docs/DEPL
    SQLite / PostgreSQL                 转发流量到真实目标
 ```
 
-面板（`v*`）与节点（`node-v*`）采用独立版本轨道发布：面板 UI/API 更新不会中断节点转发，纯节点修复也可单独升级，互不强依赖。
-
----
+面板使用 `v*` 标签发布，节点使用 `node-v*` 标签发布，两条版本轨道互不强依赖。
 
 ## 更新升级
 
-### 面板
-有新版本时，在仪表盘点击「**马上更新**」即可，无需 SSH。使用 SQLite 时会自动将数据库备份到 `backups/`（保留最近 5 份，手动运行 `./deploy.sh` 升级同理）；使用 PostgreSQL 请先自行备份。重启期间面板约半分钟不可访问，节点转发不受影响。
-
-手动更新（`v1.2.10` 及更早版本需先手动更新一次以安装更新服务，更新前请先备份 `.env` 与数据库）：
+在服务器的私有仓库目录中执行：
 
 ```bash
-cd /opt/relay-panel && git pull --quiet && ./deploy.sh
+cd /opt/relay-panel
+git pull --quiet
+sudo RELAYPANEL_BUILD_LOCAL=1 ./deploy.sh
 ```
 
-### 节点
-进入 **节点状态** → 点击「**升级**」（免 SSH，适用于 systemd 节点；Docker 节点直接更新镜像即可）。节点重启前会停止接收新连接、补报已计数的流量，并给进行中的连接最多 5 秒收尾时间（长连接隧道 / VPN 仍会重连）。详见 [转发节点文档](docs/NODE.zh-CN.md#更新)。
-
----
+如果后续仓库公开并已通过 Release 工作流发布 `ghcr.io/bblb-byte/relay-panel-*` 镜像，也可以去掉 `RELAYPANEL_BUILD_LOCAL=1`，直接拉取镜像升级。
 
 ## 文档导航
 
 | 文档 | 说明 |
-|------|------|
-| [relaypanel.dev](https://relaypanel.dev) | 完整使用文档与功能指南 |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 面板部署、环境变量、SQLite / PostgreSQL 与备份指南 |
-| [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) | Caddy / Nginx 反向代理、HTTPS 与 `PUBLIC_PANEL_URL` 配置 |
-| [docs/NODE.zh-CN.md](docs/NODE.zh-CN.md) ([English](docs/NODE.md)) | 转发节点安装、调优、文件描述符上限与升级说明 |
-| [CHANGELOG.md](CHANGELOG.md) | 面板版本更新日志（`v*`） |
-| [CHANGELOG-NODE.md](CHANGELOG-NODE.md) | 节点版本更新日志（`node-v*`） |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 参与贡献与仓库规范 |
-
----
+|---|---|
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | 面板部署、环境变量、SQLite / PostgreSQL 与备份 |
+| [docs/REVERSE-PROXY.md](docs/REVERSE-PROXY.md) | Caddy / Nginx 反向代理、HTTPS 与 `PUBLIC_PANEL_URL` |
+| [docs/NODE.zh-CN.md](docs/NODE.zh-CN.md)（[English](docs/NODE.md)） | 节点安装、调优、文件描述符上限与升级 |
+| [docs/VERSIONS.md](docs/VERSIONS.md) | 版本同步与发布检查清单 |
+| [CHANGELOG.md](CHANGELOG.md) | 面板更新日志（`v*`） |
+| [CHANGELOG-NODE.md](CHANGELOG-NODE.md) | 节点更新日志（`node-v*`） |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 仓库规范 |
 
 ## 本地开发
 
 ```bash
 cargo build && cargo run -p relay-panel &   # API 运行在 :18888
 cd frontend && npm install && npm run dev   # UI 运行在 :5173
-cargo test --workspace                      # Rust 单元与集成测试
-python3 tests/e2e_test.py                   # 端到端测试
+cargo test --workspace                      # Rust 测试
 ```
 
----
+## 许可证
 
-## 技术栈
-
-Rust · Axum · Tokio · sqlx · SQLite / PostgreSQL · JWT · React 19 · TypeScript · Ant Design · Docker Compose
-
----
-
-## 许可证与免责声明
-
-基于 **Apache-2.0** 协议开源 —— 详见 [LICENSE](LICENSE)。
-
-本项目为开源流量转发工具，**仅供个人学习、研究与合法合规的运维管理使用**。请遵守所在国家与地区的法律法规，使用风险自负。详见完整 **[免责声明](docs/DISCLAIMER.md)**。
+本项目采用 **Apache-2.0** 协议，详见 [LICENSE](LICENSE)。本仓库是基于原开源项目修改的私有版本，原项目及其贡献者保留其版权。

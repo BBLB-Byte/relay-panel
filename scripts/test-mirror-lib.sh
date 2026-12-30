@@ -115,27 +115,25 @@ run_lib() {
       eval "$1" )
 }
 
-PANEL=ghcr.io/moeshinx/relay-panel-panel:1.2.15
-NODE=ghcr.io/moeshinx/relay-panel-node:1.2.9
-NODE_NAMED=moeshinx/relay-panel-node
-PANEL_NAMED=moeshinx/relay-panel-panel
+PANEL=ghcr.io/bblb-byte/relay-panel-panel:1.2.15
+NODE=ghcr.io/bblb-byte/relay-panel-node:1.2.9
+NODE_NAMED=bblb-byte/relay-panel-node
+PANEL_NAMED=bblb-byte/relay-panel-panel
 
 echo "image names"
 new_case
 out="$(run_lib 'rp_split_image '"$PANEL"'; rp_image_routes '"$PANEL")"
-check "ghcr image: ghcr.io, down.relaypanel.dev, nju" test "$out" = "0 ghcr.io $PANEL
-1 down.relaypanel.dev down.relaypanel.dev/$PANEL_NAMED:1.2.15
-2 ghcr.nju.edu.cn ghcr.nju.edu.cn/$PANEL_NAMED:1.2.15"
+check "ghcr image: ghcr.io, then nju" test "$out" = "0 ghcr.io $PANEL
+1 ghcr.nju.edu.cn ghcr.nju.edu.cn/$PANEL_NAMED:1.2.15"
 out="$(run_lib 'rp_split_image caddy:2-alpine; rp_image_routes caddy:2-alpine')"
 check "official Docker Hub image gets library/" test "$out" = "0 docker.io caddy:2-alpine
-1 down.relaypanel.dev down.relaypanel.dev/library/caddy:2-alpine
-2 docker.m.daocloud.io docker.m.daocloud.io/library/caddy:2-alpine
-3 docker.1ms.run docker.1ms.run/library/caddy:2-alpine"
+1 docker.m.daocloud.io docker.m.daocloud.io/library/caddy:2-alpine
+2 docker.1ms.run docker.1ms.run/library/caddy:2-alpine"
 out="$(run_lib 'rp_split_image someone/tool:1; rp_image_routes someone/tool:1' | sed -n 2p)"
-check "user image on Docker Hub keeps its namespace" test "$out" = "1 down.relaypanel.dev down.relaypanel.dev/someone/tool:1"
+check "user image on Docker Hub keeps its namespace" test "$out" = "1 docker.m.daocloud.io docker.m.daocloud.io/someone/tool:1"
 out="$(run_lib 'rp_split_image docker.io/library/postgres:16-alpine; rp_image_routes docker.io/library/postgres:16-alpine' | sed -n '1p;3p')"
 check "docker.io/ spelling is the same Hub family" test "$out" = "0 docker.io docker.io/library/postgres:16-alpine
-2 docker.m.daocloud.io docker.m.daocloud.io/library/postgres:16-alpine"
+2 docker.1ms.run docker.1ms.run/library/postgres:16-alpine"
 out="$(run_lib 'rp_split_image quay.io/x/y:1; rp_image_routes quay.io/x/y:1')"
 check "other registries have no mirrors" test "$out" = "0 quay.io quay.io/x/y:1"
 out="$(run_lib 'rp_split_image localhost:5000/app:1; rp_image_routes localhost:5000/app:1')"
@@ -150,7 +148,7 @@ check "no preference: list order" test "$out" = "0 1 2 3 "
 out="$(run_lib 'rp_order 4 2' | tr '\n' ' ')"
 check "the route that worked goes first" test "$out" = "2 0 1 3 "
 out="$(run_lib 'printf "%s|" "${RP_GITHUB_PREFIXES[@]}"; echo "$RP_TRUSTED_COUNT"')"
-check "GitHub: direct, down.relaypanel.dev (trusted), gh-proxy, ghfast (public)" test "$out" = "|https://down.relaypanel.dev/|https://gh-proxy.com/|https://ghfast.top/|2"
+check "GitHub: direct (trusted), gh-proxy and ghfast (public)" test "$out" = "|https://gh-proxy.com/|https://ghfast.top/|1"
 
 echo "ghcr.io reachable"
 new_case; echo ghcr.io > "$S/reachable"
@@ -161,19 +159,6 @@ check "pulled under its own name, by tag" has_call "docker pull $PANEL"
 check "no tag needed" no_call "docker tag"
 check "no digest lookup was needed" test ! -s "$S/curl-calls"
 
-echo "ghcr.io blocked, down.relaypanel.dev (trusted) works: pulled by tag"
-new_case; echo down.relaypanel.dev > "$S/reachable"
-run_lib "rp_pull_image $PANEL"; rc=$?
-check "pulled" test $rc -eq 0
-check "ghcr.io probed first" nth_call_is 2 "docker manifest inspect $PANEL"
-check "then down.relaypanel.dev" nth_call_is 3 "docker manifest inspect down.relaypanel.dev/$PANEL_NAMED:1.2.15"
-check "pulled by tag (quietly, so docker does not print the relay address)" has_call "docker pull -q down.relaypanel.dev/$PANEL_NAMED:1.2.15"
-check "messages call it the mirror, never by address" bash -c "grep -q \"via mirror\" \"$S/say\" && ! grep -q relaypanel \"$S/say\""
-check "tagged back to the name compose uses" has_call "docker tag down.relaypanel.dev/$PANEL_NAMED:1.2.15 $PANEL"
-check "the mirror's name is dropped" has_call "docker rmi down.relaypanel.dev/$PANEL_NAMED:1.2.15"
-check "ghcr.io was never pulled" no_call "docker pull $PANEL"
-check "no digest lookup for a trusted route" test ! -s "$S/curl-calls"
-
 echo "only a public mirror reaches docker: pulled by digest from a trusted registry"
 new_case; echo ghcr.nju.edu.cn > "$S/reachable"; echo ghcr.io > "$S/digest-hosts"
 run_lib "rp_pull_image $NODE"; rc=$?
@@ -183,15 +168,9 @@ check "never by tag" no_call "docker pull ghcr.nju.edu.cn/$NODE_NAMED:1.2.9"
 check "the probe asked for the digest reference too" has_call "docker manifest inspect ghcr.nju.edu.cn/$NODE_NAMED@$DIGEST"
 check "tagged back" has_call "docker tag ghcr.nju.edu.cn/$NODE_NAMED@$DIGEST $NODE"
 check "the mirror's name is dropped" has_call "docker rmi ghcr.nju.edu.cn/$NODE_NAMED@$DIGEST"
-check "the digest came from ghcr.io" grep -q 'https://ghcr.io/v2/moeshinx/relay-panel-node/manifests/1.2.9' "$S/curl-calls"
-check "the registry token scope is URL-encoded" grep -q 'scope=repository%3Amoeshinx%2Frelay-panel-node%3Apull' "$S/curl-calls"
+check "the digest came from ghcr.io" grep -q 'https://ghcr.io/v2/bblb-byte/relay-panel-node/manifests/1.2.9' "$S/curl-calls"
+check "the registry token scope is URL-encoded" grep -q 'scope=repository%3Abblb-byte%2Frelay-panel-node%3Apull' "$S/curl-calls"
 check "the public mirror was never asked for a digest" bash -c "! grep -q 'nju' '$S/curl-calls'"
-
-echo "the digest comes from down.relaypanel.dev when ghcr.io does not answer"
-new_case; echo ghcr.nju.edu.cn > "$S/reachable"; echo down.relaypanel.dev > "$S/digest-hosts"
-run_lib "rp_pull_image $PANEL"; rc=$?
-check "pulled by digest" test $rc -eq 0 -a "$(calls | grep -c "docker pull ghcr.nju.edu.cn/$PANEL_NAMED@$DIGEST")" -eq 1
-check "ghcr.io was tried for the digest first" test "$(grep -n 'ghcr.io/v2' "$S/curl-calls" | head -1 | cut -d: -f1)" -lt "$(grep -n 'down.relaypanel.dev/v2' "$S/curl-calls" | head -1 | cut -d: -f1)"
 
 echo "no trusted registry gives a digest: public mirrors are not used"
 new_case; echo ghcr.nju.edu.cn > "$S/reachable"; : > "$S/digest-hosts"
@@ -219,7 +198,7 @@ run_lib "rp_pull_image $PANEL"; rc=$?
 check "succeeds via the public registry" test $rc -eq 0
 check "by digest" has_call "docker pull ghcr.nju.edu.cn/$PANEL_NAMED@$DIGEST"
 check "tagged back" has_call "docker tag ghcr.nju.edu.cn/$PANEL_NAMED@$DIGEST $PANEL"
-check "the unreachable mirror between was skipped" no_call "docker pull down.relaypanel.dev"
+check "the direct pull was attempted first" has_call "docker pull $PANEL"
 
 echo "an image that is already here is not pulled again"
 new_case; echo "$PANEL" > "$S/local-images"
@@ -251,10 +230,6 @@ check "fails" test $rc -eq 1
 check "nothing was pulled" no_call "docker pull"
 
 echo "Docker Hub image"
-new_case; echo down.relaypanel.dev > "$S/reachable"
-run_lib 'rp_pull_image caddy:2-alpine'; rc=$?
-check "trusted mirror: pulled by tag with library/" test $rc -eq 0 -a "$(calls | grep -c 'docker pull -q down.relaypanel.dev/library/caddy:2-alpine$')" -eq 1
-check "tagged back to caddy:2-alpine" has_call "docker tag down.relaypanel.dev/library/caddy:2-alpine caddy:2-alpine"
 new_case; echo docker.m.daocloud.io > "$S/reachable"; printf 'docker.io\n' > "$S/digest-hosts"
 run_lib 'rp_pull_image caddy:2-alpine'; rc=$?
 check "public mirror: pulled" test $rc -eq 0
@@ -267,16 +242,14 @@ run_lib 'rp_pull_image postgres:16-alpine'; rc=$?
 check "direct Docker Hub: plain pull, no tag" test $rc -eq 0 -a "$(calls | grep -c 'docker tag')" -eq 0
 
 echo "the route that worked is remembered within one run"
-new_case; echo down.relaypanel.dev > "$S/reachable"
+new_case; echo ghcr.nju.edu.cn > "$S/reachable"; echo ghcr.io > "$S/digest-hosts"
 run_lib "rp_pull_image $PANEL; : > '$S/calls'; rp_pull_image $NODE"; rc=$?
 check "second image succeeds" test $rc -eq 0
-check "starts at the mirror that worked, not at ghcr.io" nth_call_is 1 "docker manifest inspect down.relaypanel.dev/$NODE_NAMED:1.2.9"
-check "and does not probe ghcr.io at all" no_call "docker manifest inspect $NODE"
-new_case; echo down.relaypanel.dev > "$S/reachable"
-run_lib "rp_pull_image $PANEL"
+check "starts at the public mirror that worked, not at ghcr.io" nth_call_is 1 "docker manifest inspect ghcr.nju.edu.cn/$NODE_NAMED@$DIGEST"
+check "and does not probe ghcr.io's manifest at all" no_call "docker manifest inspect $NODE"
 new_case; echo ghcr.io > "$S/reachable"
 run_lib "rp_pull_image $NODE"; rc=$?
-check "a new run starts from the direct registry again" nth_call_is 2 "docker manifest inspect $NODE"
+check "a new run starts from the direct registry again" has_call "docker manifest inspect $NODE"
 
 echo "a remembered public route does not skip the digest rule"
 new_case; printf 'ghcr.nju.edu.cn\n' > "$S/reachable"; echo ghcr.io > "$S/digest-hosts"

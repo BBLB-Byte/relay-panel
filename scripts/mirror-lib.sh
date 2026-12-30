@@ -13,10 +13,9 @@
 # deploy.sh, container images), so a route is only used for bulk data when the
 # data can be checked against something a trusted source said:
 #
-#   TRUSTED  direct GitHub / direct registries, and a trusted relay (the first
-#            two entries of every list below; the second is the relay).
+#   TRUSTED  direct GitHub / direct registries only.
 #   PUBLIC   gh-proxy.com, ghfast.top, ghcr.nju.edu.cn, docker.m.daocloud.io,
-#            docker.1ms.run (the rest of the lists).
+#            docker.1ms.run.
 #
 #   Git:    the commit id of main is read from a trusted source only. Every
 #           route, public ones included, is then asked for exactly that commit
@@ -40,21 +39,20 @@
 # and may set:
 #   RP_GIT=(git ...)    how to run git (default: git)
 
-RP_REPO_URL="https://github.com/MoeShinX/relay-panel.git"
+RP_REPO_URL="https://github.com/BBLB-Byte/relay-panel.git"
 
 # Order matters. The empty prefix is a direct connection. The first
 # RP_TRUSTED_COUNT entries of each list are TRUSTED, the rest PUBLIC.
-RP_TRUSTED_COUNT=2
+RP_TRUSTED_COUNT=1
 RP_GITHUB_PREFIXES=(
     ""
-    "https://down.relaypanel.dev/"
     "https://gh-proxy.com/"
     "https://ghfast.top/"
 )
 # Images under ghcr.io (this project's images).
-RP_GHCR_REGISTRIES=(ghcr.io down.relaypanel.dev ghcr.nju.edu.cn)
+RP_GHCR_REGISTRIES=(ghcr.io ghcr.nju.edu.cn)
 # Images on Docker Hub (caddy, postgres, ...).
-RP_HUB_REGISTRIES=(docker.io down.relaypanel.dev docker.m.daocloud.io docker.1ms.run)
+RP_HUB_REGISTRIES=(docker.io docker.m.daocloud.io docker.1ms.run)
 
 # Seconds. Connect timeout and the total for one small request / manifest probe.
 RP_CONNECT_TIMEOUT=5
@@ -91,24 +89,21 @@ rp_timeout() { # SECONDS COMMAND... (plain run if there is no timeout(1))
 # GitHub
 # ---------------------------------------------------------------------------
 
-# A name for messages: index 0 is the direct connection, index 1 the trusted
-# relay (shown as "mirror", never by its address), the rest by their host.
+# A name for messages: direct GitHub gets a friendly label, mirrors use their host.
 rp_github_label() { # INDEX PREFIX
-    case "$1" in
-        0) echo "GitHub (direct)" ;;
-        1) echo "mirror" ;;
-        *)
-            local host="${2#https://}"
-            echo "${host%%/*}"
-            ;;
-    esac
+    if [ "$1" = "0" ]; then
+        echo "GitHub (direct)"
+    else
+        local host="${2#https://}"
+        echo "${host%%/*}"
+    fi
 }
 
-# git's own messages quote the URL it was given; do not show the relay's
-# address in them.
+# Kept as a hook for callers that log git output. Public mirrors are named by
+# host, so no address needs to be scrubbed here.
 rp_scrub() { # TEXT
-    local text="$1"
-    echo "${text//"${RP_GITHUB_PREFIXES[1]}"/(mirror) }"
+    printf '%s
+' "$1"
 }
 
 # Can this route serve the repository? 5 s to connect, 10 s in total. Asks for
@@ -124,9 +119,9 @@ rp_git_probe() { # FULL_REPO_URL
     fi
 }
 
-# The commit id of refs/heads/main as told by a TRUSTED source (direct GitHub,
-# then the trusted relay). Prints the 40-hex id and returns 0; returns 1 if
-# neither answers. Public accelerators are never asked.
+# The commit id of refs/heads/main as told by direct GitHub. Prints the 40-hex
+# id and returns 0; returns 1 if GitHub does not answer. Public accelerators
+# are never asked for the commit id.
 rp_git_trusted_main_sha() {
     local idx prefix label full out sha ref
     for ((idx = 0; idx < RP_TRUSTED_COUNT && idx < ${#RP_GITHUB_PREFIXES[@]}; idx++)); do
@@ -164,7 +159,7 @@ rp_git_trusted_main_sha() {
 rp_git_update() {
     local want idx prefix label full out rc got fetched=0
     if ! want="$(rp_git_trusted_main_sha)"; then
-        rp_say "could not get the current commit of main from GitHub or the trusted mirror; public accelerators are not used without a commit id to check against. Nothing was changed."
+        rp_say "could not get the current commit of main from GitHub; public accelerators are not used without a commit id to check against. Nothing was changed."
         return 1
     fi
     rp_say "main is at ${want:0:12}"
@@ -324,8 +319,8 @@ rp_registry_digest() {
     rp_header_digest "$hdrs"
 }
 
-# The digest of the image as told by a TRUSTED registry (the first two entries
-# of its family list, in order). Run rp_split_image first. Prints the digest and
+# The digest of the image as told by a TRUSTED registry (the first entry of its
+# family list, in order). Run rp_split_image first. Prints the digest and
 # returns 0, or returns 1.
 rp_trusted_digest() {
     local idx reg digest
@@ -345,14 +340,13 @@ rp_trusted_digest() {
     return 1
 }
 
-# A name for messages: index 0 is the direct registry, index 1 the trusted
-# relay ("mirror", never its address), the rest by their host.
+# A name for messages: direct registry gets a friendly label, mirrors use their host.
 rp_registry_label() { # INDEX HOST
-    case "$1" in
-        0) echo "direct" ;;
-        1) echo "mirror" ;;
-        *) echo "$2" ;;
-    esac
+    if [ "$1" = "0" ]; then
+        echo "direct"
+    else
+        echo "$2"
+    fi
 }
 
 # Is IMAGE already here, so that asking a registry would only cost time?
@@ -376,7 +370,7 @@ rp_have_locally() { # IMAGE
 # IMAGE (compose then finds it locally and does not pull again). An image that
 # is already here under a pinned tag is not pulled again (see rp_have_locally).
 #
-#  - A TRUSTED route (direct registry, the trusted relay) is pulled by tag.
+#  - A TRUSTED route (direct registry) is pulled by tag.
 #  - A PUBLIC route is pulled ONLY by digest (<mirror>/<repo>@sha256:<digest>),
 #    the digest coming from a trusted registry, so Docker rejects any content
 #    that is not exactly that image. If no trusted registry gives a digest,
@@ -387,7 +381,7 @@ rp_have_locally() { # IMAGE
 # if that pull FAILS is the next candidate tried.
 #   0 pulled   1 no route could deliver it
 rp_pull_image() {
-    local img="$1" idx reg cand ref digest="" digest_asked=0 family repo tag by_digest seen label quiet
+    local img="$1" idx reg cand ref digest="" digest_asked=0 family repo tag by_digest seen label
     if rp_have_locally "$img"; then
         rp_say "$img is already here, not pulling it again"
         return 0
@@ -400,10 +394,6 @@ rp_pull_image() {
         ref="$cand"
         by_digest=0
         label="$(rp_registry_label "$idx" "$reg")"
-        quiet=""
-        # docker prints the full image name when it finishes; keep the relay's
-        # address out of the output.
-        [ "$idx" -ne 1 ] || quiet="-q"
         if [ "$idx" -ge "$RP_TRUSTED_COUNT" ]; then
             if [ "$digest_asked" -eq 0 ]; then
                 digest_asked=1
@@ -423,7 +413,7 @@ rp_pull_image() {
             continue
         fi
         rp_say "pulling $img via $label"
-        if docker pull $quiet "$ref" </dev/null; then
+        if docker pull "$ref" </dev/null; then
             if [ "$by_digest" -eq 1 ]; then
                 # Docker has already checked the content against the digest;
                 # this only catches an engine that tagged something else.

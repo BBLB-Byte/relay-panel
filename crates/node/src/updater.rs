@@ -22,11 +22,11 @@
 //!   so concurrent/repeated commands can't race on the temp file / swap.
 //! - **Mandatory backup.** The current binary is copied to `.bak` BEFORE the
 //!   swap; if the backup fails the upgrade is aborted (nothing is replaced).
-//! - **Download acceleration.** Direct GitHub first, then three fixed
+//! - **Download acceleration.** Direct GitHub first, then two fixed
 //!   GitHub-proxy prefixes (see `SOURCES`) when direct is unreachable or slow.
 //!   The sha256 is always the one GitHub publishes next to the binary, taken
-//!   ONLY from GitHub itself (direct or the trusted relay), never from the
-//!   public accelerators, and the binary must match it exactly.
+//!   ONLY from GitHub itself, never from the public accelerators, and the
+//!   binary must match it exactly.
 //! - **Security.** The URL is hardcoded to the official GitHub release, and the
 //!   target must be a valid semver STRICTLY NEWER than the running version — so
 //!   even a compromised panel can at most force an upgrade to a newer official
@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Official release source. Never taken from the panel.
-const REPO: &str = "MoeShinX/relay-panel";
+const REPO: &str = "BBLB-Byte/relay-panel";
 
 /// Single-flight guard: true while an upgrade is downloading/swapping.
 static UPGRADING: AtomicBool = AtomicBool::new(false);
@@ -208,13 +208,12 @@ fn build_download_urls(version: &str, arch: &str) -> Result<(String, String), St
 /// source (never a URL). Hardcoded on purpose: never taken from the panel, so a
 /// compromised panel cannot point nodes at a download host of its choosing.
 ///
-/// Trusted (direct GitHub, the trusted relay #2): may supply the sha256.
-/// Public third-party accelerators (#3, #4): may only carry the program file,
-/// which is then checked against a sha256 from a trusted source. A relay that
+/// Trusted (direct GitHub, #1): may supply the sha256.
+/// Public third-party accelerators (#2, #3): may only carry the program file,
+/// which is then checked against a sha256 from direct GitHub. A mirror that
 /// serves both the file and its hash proves nothing.
-const SOURCES: [(&str, bool, &str); 4] = [
+const SOURCES: [(&str, bool, &str); 3] = [
     ("", true, "direct"),
-    ("https://down.relaypanel.dev/", true, "mirror"),
     ("https://gh-proxy.com/", false, "gh-proxy.com"),
     ("https://ghfast.top/", false, "ghfast.top"),
 ];
@@ -381,7 +380,7 @@ type BodyCheck<'a> = &'a (dyn Fn(&[u8]) -> Result<(), String> + Sync);
 ///
 /// Trust model: the sha256 is accepted from trusted sources only (`fetch_trusted_small`,
 /// list order, nothing remembered), because a hash that came with the file from
-/// the same untrusted relay proves nothing. The program may come from any
+/// the same untrusted mirror proves nothing. The program may come from any
 /// source (`fetch_large`) and is verified against that hash before it counts
 /// as downloaded. For the program the source that worked earlier in the SAME
 /// operation is tried first; a new operation builds a new `Fetcher` and starts
@@ -603,8 +602,8 @@ async fn do_upgrade(version: &str) -> Result<(), String> {
     );
     let mut fetcher = Fetcher::new()?;
 
-    // 1+2. Published sha256 from GitHub itself (direct, or via the trusted relay),
-    // then the program from any source, verified against it.
+    // 1+2. Published sha256 from direct GitHub, then the program from any
+    // source, verified against it.
     let bin_bytes = download_verified(&mut fetcher, &bin_url, &sha_url).await?;
     tracing::warn!(
         "self-upgrade: sha256 verified ({} bytes) for relay-node-linux-{arch} v{version}",
@@ -691,7 +690,7 @@ mod tests {
         let (bin, sha) = build_download_urls("1.1.1", "amd64").unwrap();
         assert_eq!(
             bin,
-            "https://github.com/MoeShinX/relay-panel/releases/download/node-v1.1.1/relay-node-linux-amd64"
+            "https://github.com/BBLB-Byte/relay-panel/releases/download/node-v1.1.1/relay-node-linux-amd64"
         );
         // sha256 URL always tracks the binary URL + ".sha256".
         assert_eq!(sha, format!("{bin}.sha256"));
@@ -700,7 +699,7 @@ mod tests {
         let (bin2, sha2) = build_download_urls("2.0.0", "arm64").unwrap();
         assert_eq!(
             bin2,
-            "https://github.com/MoeShinX/relay-panel/releases/download/node-v2.0.0/relay-node-linux-arm64"
+            "https://github.com/BBLB-Byte/relay-panel/releases/download/node-v2.0.0/relay-node-linux-arm64"
         );
         assert_eq!(sha2, format!("{bin2}.sha256"));
     }
@@ -711,7 +710,7 @@ mod tests {
         let (bin, sha) = build_download_urls("1.1.0", "amd64").unwrap();
         assert_eq!(
             bin,
-            "https://github.com/MoeShinX/relay-panel/releases/download/v1.1.0/relay-node-linux-amd64"
+            "https://github.com/BBLB-Byte/relay-panel/releases/download/v1.1.0/relay-node-linux-amd64"
         );
         assert_eq!(sha, format!("{bin}.sha256"));
 
@@ -734,12 +733,11 @@ mod tests {
     // ---- download acceleration: prefixes, ordering, speed guard ----
 
     #[test]
-    fn sources_are_direct_then_three_proxies_and_only_the_first_two_are_trusted() {
+    fn sources_are_direct_then_two_public_proxies_and_only_direct_is_trusted() {
         assert_eq!(
             SOURCES,
             [
                 ("", true, "direct"),
-                ("https://down.relaypanel.dev/", true, "mirror"),
                 ("https://gh-proxy.com/", false, "gh-proxy.com"),
                 ("https://ghfast.top/", false, "ghfast.top"),
             ]
@@ -753,18 +751,18 @@ mod tests {
         assert_eq!(mirror_url(SOURCES[0].0, &bin), bin);
         assert_eq!(
             mirror_url(SOURCES[1].0, &bin),
-            "https://down.relaypanel.dev/https://github.com/MoeShinX/relay-panel/releases/download/node-v1.2.9/relay-node-linux-amd64"
+            format!("https://gh-proxy.com/{bin}")
         );
         assert_eq!(
-            mirror_url(SOURCES[3].0, &bin),
+            mirror_url(SOURCES[2].0, &bin),
             format!("https://ghfast.top/{bin}")
         );
     }
 
     #[test]
-    fn source_labels_name_a_source_without_a_url_and_the_relay_is_just_mirror() {
+    fn source_labels_name_a_source_without_a_url() {
         let labels: Vec<&str> = SOURCES.iter().map(|s| s.2).collect();
-        assert_eq!(labels, ["direct", "mirror", "gh-proxy.com", "ghfast.top"]);
+        assert_eq!(labels, ["direct", "gh-proxy.com", "ghfast.top"]);
         for l in labels {
             assert!(!l.contains("://") && !l.contains('/') && !l.contains("relaypanel"));
         }
@@ -773,14 +771,14 @@ mod tests {
     #[test]
     fn mirror_order_starts_with_the_source_that_worked() {
         // Nothing worked yet: list order.
-        assert_eq!(mirror_order(None, 4), vec![0, 1, 2, 3]);
+        assert_eq!(mirror_order(None, 3), vec![0, 1, 2]);
         // Source 1 worked: it goes first, the rest keep their order.
-        assert_eq!(mirror_order(Some(1), 4), vec![1, 0, 2, 3]);
-        assert_eq!(mirror_order(Some(3), 4), vec![3, 0, 1, 2]);
+        assert_eq!(mirror_order(Some(1), 3), vec![1, 0, 2]);
+        assert_eq!(mirror_order(Some(2), 3), vec![2, 0, 1]);
         // Direct worked: unchanged.
-        assert_eq!(mirror_order(Some(0), 4), vec![0, 1, 2, 3]);
+        assert_eq!(mirror_order(Some(0), 3), vec![0, 1, 2]);
         // Out of range is ignored, never panics or duplicates.
-        assert_eq!(mirror_order(Some(9), 4), vec![0, 1, 2, 3]);
+        assert_eq!(mirror_order(Some(9), 3), vec![0, 1, 2]);
         assert!(mirror_order(None, 0).is_empty());
     }
 

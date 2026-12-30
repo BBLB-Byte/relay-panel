@@ -2,9 +2,12 @@
 #
 # RelayPanel node installer - downloads and runs relay-node as a systemd service.
 #
-# Usage:
-#   bash <(curl -fsSL https://raw.githubusercontent.com/MoeShinX/relay-panel/main/scripts/relay-node-install.sh) \
+# Usage (after the repository is public):
+#   bash <(curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/scripts/relay-node-install.sh) \
 #     -t <NODE_TOKEN> -u <PANEL_URL>
+#
+# While the repository is private, build relay-node from a local clone instead:
+#   cargo build --release -p relay-node
 #
 # Options:
 #   -t, --token         Node token (required, from the panel UI)
@@ -21,13 +24,13 @@
 #
 # Download acceleration (default, when RELAY_NODE_BASE_URL is not set):
 #   Everything from GitHub is fetched directly first; if that cannot connect (5 s)
-#   or is too slow, the script moves on, in this order, to a trusted relay,
-#   then https://gh-proxy.com/ and https://ghfast.top/.
-#   Only direct GitHub and the trusted relay are trusted for the latest-version
-#   lookup and for the program's sha256 (GitHub's own .sha256 file, fetched
-#   BEFORE the program). gh-proxy.com and ghfast.top may only carry the program
-#   file, which must then match that sha256 exactly. If the sha256 cannot be
-#   obtained from a trusted source the install stops. Each switch is printed.
+#   or is too slow, the script moves on to https://gh-proxy.com/ and
+#   https://ghfast.top/.
+#   Only direct GitHub is trusted for the latest-version lookup and for the
+#   program's sha256 (GitHub's own .sha256 file, fetched BEFORE the program).
+#   gh-proxy.com and ghfast.top may only carry the program file, which must then
+#   match that sha256 exactly. If the sha256 cannot be obtained from GitHub the
+#   install stops. Each switch is printed.
 #
 # Idempotent re-runs: downloading to a temp file and swapping atomically means
 # this script can be re-run to upgrade an already-running node. The running
@@ -46,7 +49,7 @@ cd / 2>/dev/null || true
 # Bump this when releasing a new version. The binary is downloaded from
 # GitHub Releases assets.
 SCRIPT_VERSION="1.3.6"
-REPO="MoeShinX/relay-panel"
+REPO="BBLB-Byte/relay-panel"
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -137,10 +140,10 @@ while [[ $# -gt 0 ]]; do
             echo "  RELAY_PROXY           Same as -p"
             echo "  RELAY_NODE_BASE_URL   Custom mirror for binary downloads (used alone: no GitHub, no accelerators)"
             echo ""
-            echo "Downloads from GitHub try direct first, then a trusted mirror, gh-proxy.com and"
-            echo "ghfast.top in turn (5 s to connect; the program is dropped if under 50 KB/s for 15 s)."
-            echo "The sha256 and the latest version are only taken from GitHub itself (direct or"
-            echo "through the trusted mirror); gh-proxy.com and ghfast.top only carry the program file."
+            echo "Downloads from GitHub try direct first, then gh-proxy.com and ghfast.top"
+            echo "(5 s to connect; the program is dropped if under 50 KB/s for 15 s)."
+            echo "The sha256 and the latest version are only taken from GitHub itself;"
+            echo "gh-proxy.com and ghfast.top only carry the program file."
             exit 0
             ;;
         *)
@@ -190,28 +193,27 @@ TMP_BINARY="${BINARY}.tmp"
 # GitHub is slow or blocked in some networks, so everything fetched from GitHub
 # is tried in this order, and the first source that works is used:
 #   1. direct                          (trusted)
-#   2. the trusted relay, "mirror"     (trusted)
-#   3. https://gh-proxy.com/           (public third party)
-#   4. https://ghfast.top/             (public third party)
+#   2. https://gh-proxy.com/           (public third party)
+#   3. https://ghfast.top/             (public third party)
 # A proxy URL is the proxy prefix followed by the full GitHub URL.
 #
-# Trust: the sha256 file and the latest-version lookup are taken ONLY from the
-# trusted sources (the first TRUSTED_MIRRORS entries), never from a public one
-# and never because "it served the program": a relay that supplies both the file
-# and its hash proves nothing. The sha256 is fetched FIRST; if no trusted source
-# gives it the install stops. The program may come from any source and must match
-# that sha256 exactly (a mismatch just moves on to the next source).
+# Trust: the sha256 file and the latest-version lookup are taken ONLY from
+# direct GitHub (the first TRUSTED_MIRRORS entry), never from a public mirror
+# and never because "it served the program": a mirror that supplies both the
+# file and its hash proves nothing. The sha256 is fetched FIRST; if GitHub does
+# not provide it the install stops. The program may come from any source and
+# must match that sha256 exactly (a mismatch just moves on to the next source).
 #
 # Limits: 5 s to connect; small files (version, sha256) 10 s in all per source and
 # at most 1 MB; the program has no total time limit but is dropped for the next
 # source if it stays under 50 KB/s for 15 s, and is capped at 200 MB. Within one
 # run, once a source delivered the program it is tried first for the next one.
 # RELAY_NODE_BASE_URL (a mirror you run yourself) overrides all of this.
-GH_PREFIXES=("" "https://down.relaypanel.dev/" "https://gh-proxy.com/" "https://ghfast.top/")
+GH_PREFIXES=("" "https://gh-proxy.com/" "https://ghfast.top/")
 # What messages call each source (never a URL); same order as GH_PREFIXES.
-GH_LABELS=("direct" "mirror" "gh-proxy.com" "ghfast.top")
+GH_LABELS=("direct" "gh-proxy.com" "ghfast.top")
 # GH_PREFIXES[0 .. TRUSTED_MIRRORS-1] are the trusted ones.
-TRUSTED_MIRRORS=2
+TRUSTED_MIRRORS=1
 # Index into GH_PREFIXES of the source that last delivered the program (-1 = none yet).
 PREFERRED_MIRROR=-1
 # Size caps passed to curl --max-filesize.
@@ -382,35 +384,24 @@ node_version_from_cargo() {
 }
 
 # Find the latest node version into LATEST_NODE (empty if every route failed).
-# Trusted sources only (a public accelerator could name any version):
-#   1. GitHub API, direct
-#   2. GitHub API through the trusted relay
-#   3. Cargo.toml on main (raw.githubusercontent.com), direct then the trusted relay
+# Direct GitHub only (a public accelerator could name any version):
+#   1. GitHub API
+#   2. Cargo.toml on main (raw.githubusercontent.com)
 resolve_node_version() {
     local api="https://api.github.com/repos/${REPO}/releases?per_page=30"
     local raw="https://raw.githubusercontent.com/${REPO}/main/crates/node/Cargo.toml"
-    local i label
     LATEST_NODE="$(curl_small_text "$api" | node_version_from_releases)"
     if [ -n "$LATEST_NODE" ]; then
         info "Version lookup: GitHub API (direct)"
         return 0
     fi
-    warn "Version lookup: GitHub API (direct) failed; trying mirror"
-    LATEST_NODE="$(curl_small_text "${GH_PREFIXES[1]}${api}" | node_version_from_releases)"
+    warn "Version lookup: GitHub API (direct) failed; reading Cargo.toml from the repo"
+    LATEST_NODE="$(curl_small_text "$raw" | node_version_from_cargo)"
     if [ -n "$LATEST_NODE" ]; then
-        info "Version lookup: GitHub API via mirror"
+        info "Version lookup: repository Cargo.toml (direct)"
         return 0
     fi
-    warn "Version lookup: GitHub API via mirror failed; reading Cargo.toml from the repo"
-    for ((i = 0; i < TRUSTED_MIRRORS; i++)); do
-        label="$(mirror_label "$i")"
-        LATEST_NODE="$(curl_small_text "${GH_PREFIXES[$i]}${raw}" | node_version_from_cargo)"
-        if [ -n "$LATEST_NODE" ]; then
-            info "Version lookup: repository Cargo.toml via ${label}"
-            return 0
-        fi
-        warn "Version lookup: Cargo.toml via ${label} failed"
-    done
+    warn "Version lookup: Cargo.toml (direct) failed"
     return 0
 }
 
@@ -425,8 +416,8 @@ download_binary() {
     fi
 }
 
-# Download the program's .sha256: from TRUSTED sources only (direct GitHub, then
-# the trusted relay). A custom mirror (RELAY_NODE_BASE_URL) may not serve one;
+# Download the program's .sha256: from direct GitHub only. A custom mirror
+# (RELAY_NODE_BASE_URL) may not serve one;
 # the caller treats that as a warning, not an error.
 fetch_checksum() {
     # $1 = GitHub .sha256 URL, $2 = custom mirror .sha256 URL or "", $3 = destination file
@@ -535,8 +526,8 @@ mkdir -p "$INSTALL_DIR"
 # a half-written file that passes the ELF check by accident.
 rm -f "$TMP_BINARY"
 
-# GitHub path: get the sha256 FIRST, from GitHub itself (direct or
-# the trusted relay, never a third-party accelerator). Without it nothing is
+# GitHub path: get the sha256 FIRST, from GitHub itself (never a third-party
+# accelerator). Without it nothing is
 # downloaded: a program from a public accelerator could not be checked. Fails
 # closed; the only way past is the explicit SKIP_CHECKSUM=1, in which case the
 # program is taken from GitHub itself only.
@@ -547,7 +538,7 @@ if [ -z "$CUSTOM_URL" ] && [ "${SKIP_CHECKSUM:-0}" != "1" ]; then
     if ! fetch_checksum "${GITHUB_URL}.sha256" "" "$TMP_CHECKSUM"; then
         rm -f "$TMP_CHECKSUM"
         fail "Could not get the sha256 for release v${TARGET_VERSION} from GitHub itself
-(tried: $(mirror_label 0), $(mirror_label 1)). Nothing was downloaded or installed,
+(tried: $(mirror_label 0)). Nothing was downloaded or installed,
 because a program cannot be verified without it.
 
 Try one of:
@@ -566,8 +557,8 @@ if ! download_binary "$GITHUB_URL" "$CUSTOM_URL" "$TMP_BINARY"; then
     rm -f "$TMP_BINARY"
     echo ""
     fail "Download failed. Possible causes:
-  - GitHub Releases and every accelerator (mirror, gh-proxy.com,
-    ghfast.top) are blocked, unreachable or too slow from this network
+  - GitHub Releases and every accelerator (gh-proxy.com, ghfast.top) are
+    blocked, unreachable or too slow from this network
   - Release v${TARGET_VERSION} does not have asset ${ASSET_NAME}
   - Every copy offered did not match GitHub's sha256 (see the messages above)
   - Proxy is misconfigured (if you passed -p)
@@ -603,8 +594,8 @@ if [ "${SKIP_CHECKSUM:-0}" != "1" ]; then
     # exit 0 but downloads an EMPTY body (the 3xx response), so the checksum
     # file ends up 0 bytes and we falsely report "empty or malformed". Reuse
     # the same redirect/retry/proxy flags as the binary download for parity.
-    # On GitHub the .sha256 was already fetched above, from GitHub itself only
-    # (direct or the trusted relay), before the program was downloaded; the
+    # On GitHub the .sha256 was already fetched above, from GitHub itself only,
+    # before the program was downloaded; the
     # comparison below is the final gate. A custom mirror's checksum is fetched
     # here, from the mirror only.
     if [ -z "$CUSTOM_URL" ] || fetch_checksum "" "${CUSTOM_URL}.sha256" "$TMP_CHECKSUM"; then

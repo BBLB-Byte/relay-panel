@@ -8,8 +8,8 @@
 #
 # (the fetch goes direct to GitHub first and then through the download mirrors
 # listed in scripts/mirror-lib.sh, still fast-forward only. Whichever route
-# delivers it, the commit must be the one GitHub or a trusted relay
-# reported for main, and image pulls through public mirrors are by digest only:
+# delivers it, the commit must be the one GitHub itself reported for main, and
+# image pulls through public mirrors are by digest only:
 # see the trust model in mirror-lib.sh), with a database backup in between for
 # SQLite, and it reports the outcome in
 # ./run/update-status.json for the panel to show. The panel's half, and why the
