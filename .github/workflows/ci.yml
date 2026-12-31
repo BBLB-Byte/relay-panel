@@ -43,7 +43,7 @@ jobs:
       CXXFLAGS_x86_64_unknown_linux_gnu: -march=x86-64 -mtune=generic
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Rust (rust-toolchain.toml)
         run: rustup show
