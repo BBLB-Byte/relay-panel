@@ -110,7 +110,7 @@ jobs:
           echo "Building panel image $VERSION for ${{ matrix.arch }}"
 
       - name: Download frontend dist
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: frontend-dist
           path: release-dist/frontend
