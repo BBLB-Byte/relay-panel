@@ -18,7 +18,7 @@ only supported runtime.
 curl -fsSL https://raw.githubusercontent.com/BBLB-Byte/relay-panel/main/install.sh | sudo bash
 ```
 
-脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并拉取预构建的 GHCR 多架构镜像后运行 `deploy.sh`（无需本机编译）。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前已发布面板 `v1.7.3` 与节点 `node-v1.6.0`。
+脚本会自动安装依赖、将仓库克隆到 `/opt/relay-panel-bblb`、生成配置，并拉取预构建的 GHCR 多架构镜像后运行 `deploy.sh`（无需本机编译）。默认访问端口为 `9851`，安装完成后会输出访问地址和管理员登录信息；再次执行同一命令可更新。当前已发布面板 `v1.7.4` 与节点 `node-v1.6.0`。
 
 不传参数时会在终端提示输入管理员用户名和密码（直接回车则用户名为 `admin`、密码随机生成）。也可以直接指定：
 
@@ -63,7 +63,7 @@ Two ways to run the stack:
 | Mode | What it does | When to use |
 |------|-------------|-------------|
 | **Source build** | Builds images locally from source (`docker-compose.yaml`). | Development, offline servers, custom modifications, or explicit `RELAYPANEL_BUILD_LOCAL=1`. |
-| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Published for `v1.7.3` / `node-v1.6.0` (`linux/amd64` + `linux/arm64`); default mode. |
+| **Pre-built** | Pulls images from GHCR (`ghcr.io/bblb-byte/relay-panel-*:x.y.z`). No compilation on the server. | Published for `v1.7.4` / `node-v1.6.0` (`linux/amd64` + `linux/arm64`); default mode. |
 
 `install.sh` 和 `deploy.sh` 默认拉取预构建镜像；需要本地源码构建时设置 `RELAYPANEL_BUILD_LOCAL=1`。
 
@@ -551,3 +551,56 @@ If node logs show `websocket error` or keeps reconnecting:
 
 > Even if WebSocket fails, the node continues forwarding with cached config
 > and falls back to HTTP polling every 10s. The node never exits due to WS failure.
+
+
+## 安全加固（v1.7.4）
+
+### 1. 面板 HTTPS 与访问范围
+
+- 使用 `RELAYPANEL_WEB_MODE=caddy`（内置 Caddy 自动 HTTPS）或 `reverse-proxy`（面板只绑 `127.0.0.1:9851`，由外部 Nginx / Caddy 终止 TLS）。
+- 不建议使用默认的 `direct` 把 `9851` 暴露在公网；即便走反代也建议用云安全组 / 防火墙只放行你的 IP 或监控来源。
+- 节点跨服务器访问面板时，`PANEL_URL` 用 `https://…`（节点会自动使用 `wss://` 控制通道，rustls 加密）。
+
+### 2. 管理员账户
+
+- 登录后进入「安全中心」（`/security-settings`）：开启 TOTP 两步验证、配置登录 IP 白名单、定期更换强密码；会话列表可单独撤销或一键下线所有会话。
+- 敏感操作会要求再次确认；修改密码 / 封禁会立即吊销旧 JWT。
+
+### 3. 密钥与轮换
+
+- `deploy.sh` 首次安装用 `openssl rand -hex` 生成 `JWT_SECRET` / `PANEL_KEY`，不要复用其它系统的密钥。
+- 轮换：修改 `.env` 的 `JWT_SECRET` 后重启面板（所有登录会话失效，需重新登录）；`PANEL_KEY` 同理；节点 token 在设备分组里「轮换 token」（旧 token 立即失效，需同步更新节点的 `NODE_TOKEN`）。
+
+### 4. 监控指标访问控制（METRICS_TOKEN）
+
+- 在 `.env` 中设置 `METRICS_TOKEN=<随机长串>` 并重启面板后，`/metrics` 与 `/api/v1/metrics` 需要 `Authorization: Bearer <token>` 或 `?token=<token>` 才能抓取；不设置则保持原来的公开只读。
+- Prometheus 抓取配置里加 `authorization: { credentials: "<token>" }` 即可。
+
+### 5. 加密备份
+
+- `scripts/backup.sh` 会把 SQLite 数据库（`data/data.db` 及 `-wal`/`-shm`）和 `.env` 打包，用 openssl AES-256-CBC（PBKDF2，20 万次迭代）加密，默认保留最近 14 份：
+
+  ```bash
+  sudo BACKUP_PASSPHRASE_FILE=/root/.rp-backup-pass ./scripts/backup.sh
+  ```
+
+- 定时任务示例（cron）：
+
+  ```cron
+  0 3 * * * cd /opt/relay-panel-bblb && BACKUP_PASSPHRASE_FILE=/root/.rp-backup-pass ./scripts/backup.sh >> /var/log/relaypanel-backup.log 2>&1
+  ```
+
+- 恢复：
+
+  ```bash
+  openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000     -in relaypanel-backup-YYYYmmdd-HHMMSS.tar.gz.enc -pass env:BACKUP_PASSPHRASE     | tar -xzf - -C /tmp/restore
+  ```
+
+### 6. 登录异常告警
+
+- 在「通知设置」开启 Telegram 后：同一用户名 10 分钟内登录失败 5 次 → 发「登录失败次数异常」告警；用户从新 IP 登录成功 → 发「新 IP 登录」提醒（首次登录只记录基线，不告警）。
+
+### 7. 依赖与日志
+
+- 已配置 `.github/dependabot.yml`（cargo / npm / github-actions / docker 每周检查更新）。
+- 日志与审计不写入密码 / token / 密钥；审计详情会带 `[来源 IP x]` 及时间、对象筛选。

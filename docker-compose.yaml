@@ -34,6 +34,7 @@ services:
       - PUBLIC_DIR=/app/public
       # REQUIRED — generate with: openssl rand -hex 32
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set (see header comment)}
+      - METRICS_TOKEN=${METRICS_TOKEN:-}
       # REQUIRED — generate with: openssl rand -hex 16
       - PANEL_KEY=${PANEL_KEY:?PANEL_KEY must be set (see header comment)}
       # OPTIONAL — the public URL nodes should use to reach the panel.

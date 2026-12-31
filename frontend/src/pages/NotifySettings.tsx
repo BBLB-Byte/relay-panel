@@ -38,6 +38,8 @@ const eventKey = {
   health_failure: 'notifyEventHealthFailure',
   traffic_limit: 'notifyEventTrafficLimit',
   resource_warning: 'notifyEventResourceWarning',
+  login_failed: 'notifyEventLoginFailed',
+  login_new_ip: 'notifyEventLoginNewIp',
   test: 'notifyEventTest',
 } as const;
 

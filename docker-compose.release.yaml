@@ -21,7 +21,7 @@ services:
     # (RELAYPANEL_PANEL_TAG) and node tag (RELAYPANEL_NODE_TAG) may differ — a
     # panel upgrade does NOT require pulling a new node image. Override either
     # in .env to pin a specific version.
-    image: ghcr.io/bblb-byte/relay-panel-panel:${RELAYPANEL_PANEL_TAG:-1.7.3}
+    image: ghcr.io/bblb-byte/relay-panel-panel:${RELAYPANEL_PANEL_TAG:-1.7.4}
     ports:
       # RELAYPANEL_WEB_MODE controls how the panel port is published:
       #   direct         → 0.0.0.0:9851:9851  (public, default)
@@ -35,6 +35,7 @@ services:
       - LISTEN=0.0.0.0:9851
       - PUBLIC_DIR=/app/public
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set (see header comment in docker-compose.yaml)}
+      - METRICS_TOKEN=${METRICS_TOKEN:-}
       - PANEL_KEY=${PANEL_KEY:?PANEL_KEY must be set (see header comment in docker-compose.yaml)}
       # OPTIONAL — the public URL nodes should use to reach the panel.
       - PUBLIC_PANEL_URL=${PUBLIC_PANEL_URL:-}

@@ -624,6 +624,8 @@ export const zhCN = {
   notifyEventVersionOutdated: '节点版本过旧',
   notifyEventDailyTraffic: '每日流量报表',
   notifyEventHealthFailure: '健康检查失败',
+  notifyEventLoginFailed: '登录失败告警',
+  notifyEventLoginNewIp: '新 IP 登录提醒',
   notifyEventTrafficLimit: '节点流量超限',
   notifyEventResourceWarning: '资源预警',
   notifyEventTest: '测试消息',

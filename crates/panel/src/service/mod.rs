@@ -7,6 +7,7 @@ pub mod groups;
 pub mod health_check;
 pub mod history_prune;
 pub mod latency;
+pub mod login_watch;
 pub mod node_config;
 pub mod node_labels;
 pub mod node_watch;

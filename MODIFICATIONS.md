@@ -2,6 +2,16 @@
 
 本仓库是 `BBLB-Byte/relay-panel` 的公开二开私人版，基于原开源项目进行精简和定制。仓库现已公开，供部署和查看；本文档记录相对上游的主要修改，方便查看和后续维护。
 
+## 2026-12-31：安全加固批次（面板 v1.7.4）
+
+- `/metrics`、`/api/v1/metrics` 支持可选 `METRICS_TOKEN` 环境变量：设置后需 `Authorization: Bearer <token>` 或 `?token=<token>`；未设置保持原公开只读。两个 compose 文件加入 `METRICS_TOKEN=${METRICS_TOKEN:-}` 透传。
+- 登录异常告警（新增 `service::login_watch`，挂接 `api/auth.rs` 登录失败/成功分支）：同一用户名 10 分钟内失败 5 次发 `login_failed` 告警（每窗口一次）；成功登录来自此前未出现过的新 IP 发 `login_new_ip` 提醒（首次只记录基线、loopback 不提醒）；已知 IP 存 KVS `security:login_ips:{user_id}`（最多 50 个）。通知历史新增两个事件标签。
+- 新增 `scripts/backup.sh` 加密备份脚本：打包 `data/data.db*` 与 `.env`，openssl AES-256-CBC（PBKDF2 20 万次迭代）加密，保留最近 N 份，支持 `--dir/--out/--keep` 与 `BACKUP_PASSPHRASE(_FILE)`。
+- 新增 `.github/dependabot.yml`（cargo / npm / github-actions / docker 每周）。
+- `docs/DEPLOYMENT.md` 追加「安全加固」章节（HTTPS/WSS、127.0.0.1 + 防火墙、TOTP/IP 白名单/强密码、密钥轮换、METRICS_TOKEN、加密备份 cron、登录告警、依赖与日志）。
+- 全量审计 `tracing::*` 日志：未发现密码 / token / 密钥被写入日志。
+- 面板版本 1.7.4（节点保持 node-v1.6.0）。
+
 ## 2026-12-31：拓扑「节点链路」视图（面板 v1.7.3）
 
 - 拓扑页新增第三个视图选项「节点链路」（`frontend/src/components/NodeChainView.tsx`），落地 `修改意见.txt` 的节点级表达：每条转发规则一行，从左到右依次为

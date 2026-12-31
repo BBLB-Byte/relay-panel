@@ -135,6 +135,8 @@ pub async fn login(
                     });
                 }
                 if !sec::verify_totp(&totp.secret, code, chrono::Utc::now().timestamp()) {
+                    crate::service::login_watch::record_failure(&state, &req.username, request_ip)
+                        .await;
                     return Json(ApiResponse {
                         code: 428,
                         message: "两步验证码错误".into(),
@@ -143,6 +145,13 @@ pub async fn login(
                 }
             }
             USERNAME_LIMITER.clear(&req.username);
+            crate::service::login_watch::record_success(
+                &state,
+                user.id,
+                &user.username,
+                request_ip,
+            )
+            .await;
             let user_agent = headers
                 .get("user-agent")
                 .and_then(|v| v.to_str().ok())
@@ -175,6 +184,7 @@ pub async fn login(
         }
     }
 
+    crate::service::login_watch::record_failure(&state, &req.username, request_ip).await;
     Json(invalid_credentials())
 }
 

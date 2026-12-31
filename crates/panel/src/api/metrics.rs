@@ -268,8 +268,60 @@ async fn render(state: &AppState) -> String {
     out
 }
 
+/// Optional `?token=` for scrapers that cannot send an Authorization header.
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct MetricsQuery {
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+/// v1.7.4: when the `METRICS_TOKEN` env var is set (non-empty), scraping needs
+/// `Authorization: Bearer <token>` or `?token=<token>`. Unset = open, as before.
+fn metrics_token_ok(headers: &axum::http::HeaderMap, q: &MetricsQuery) -> bool {
+    let Ok(expected) = std::env::var("METRICS_TOKEN") else {
+        return true;
+    };
+    let expected = expected.trim();
+    if expected.is_empty() {
+        return true;
+    }
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(str::trim);
+    let given = bearer.or(q.token.as_deref().map(str::trim));
+    match given {
+        Some(g) => {
+            g.len() == expected.len()
+                && g.bytes()
+                    .zip(expected.bytes())
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0
+        }
+        None => false,
+    }
+}
+
 /// GET /metrics and GET /api/v1/metrics
-pub async fn metrics(State(state): State<AppState>) -> Response {
+///
+/// v1.7.4: protected by `METRICS_TOKEN` when that env var is set.
+pub async fn metrics(
+    State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<MetricsQuery>,
+) -> Response {
+    if !metrics_token_ok(&headers, &q) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::WWW_AUTHENTICATE,
+                HeaderValue::from_static("Bearer realm=\"metrics\""),
+            )],
+            "metrics token required\n",
+        )
+            .into_response();
+    }
     let body = render(&state).await;
     (
         StatusCode::OK,

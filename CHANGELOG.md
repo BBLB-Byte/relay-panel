@@ -10,6 +10,37 @@ independent `v*` / `node-v*` tracks since this release).
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-31
+
+Panel only; nodes stay on node-v1.6.0.
+
+### Added
+
+- **`METRICS_TOKEN` protection for `/metrics`** (and `/api/v1/metrics`): when
+  the env var is set (non-empty), scraping requires `Authorization: Bearer
+  <token>` or `?token=<token>`; unset keeps the previous open read-only
+  behaviour. Added to both compose files (`METRICS_TOKEN=${METRICS_TOKEN:-}`).
+- **Login anomaly alerts** (`service::login_watch`): 5 failed logins for one
+  username within 10 minutes raises one `login_failed` Telegram alert per
+  window; a successful login from a previously unseen IP raises
+  `login_new_ip` (first login only records the baseline; loopback is ignored).
+- **Encrypted backup script** `scripts/backup.sh`: packs `data/data.db*` and
+  `.env`, encrypts with openssl AES-256-CBC (PBKDF2 200k), keeps the newest N
+  copies (default 14); passphrase via `BACKUP_PASSPHRASE` or
+  `BACKUP_PASSPHRASE_FILE`; `--dir / --out / --keep`.
+- **`.github/dependabot.yml`**: weekly updates for cargo, npm (frontend),
+  github-actions and docker.
+- **Security hardening guide** added to `docs/DEPLOYMENT.md` (HTTPS/WSS, bind
+  127.0.0.1 + firewall, TOTP / IP allowlist, key rotation, METRICS_TOKEN,
+  encrypted backups, login alerts).
+
+### Security
+
+- Audited all `tracing::*` calls: none logs passwords, tokens or keys (only
+  field names / DB errors). Notification history labels for the two new login
+  events added.
+
+
 ## [1.7.3] - 2026-12-31
 
 Panel only; nodes stay on node-v1.6.0.
